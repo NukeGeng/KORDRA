@@ -7,7 +7,7 @@ last_reviewed: 2026-11-27
 
 # T12.3d — listener mTLS nội bộ, RPC cấp permit và CLI `service`: phạm vi và thiết kế chi tiết
 
-> **Accepted scoped design ngày 2026-11-27** (D1–D11; D7, D8, D9 theo phương án (a)); xem *Exact scoped acceptance* ở cuối file. Chưa có implementation. Tài liệu hiện thực phần còn lại của [Worker Authority v1](../contracts/worker-authority-v1.md) ở hai mục *Service identity và internal listener* và *Delegation, permits và wire*, theo thiết kế T12 đã accepted ngày 2026-10-31 ([ADR-0022](../decisions/0022-controlworker-authority.md)) và bảng chia slice của [12.3b](t12-3b-iam-authority-scope.vi.md). Không đổi ADR hay nội dung contract. Không cấp quyền DB, role, CA, cert, listener, activation hay merge.
+> **Accepted scoped design ngày 2026-11-27** (D1–D11; D7, D8, D9 theo phương án (a)); xem *Exact scoped acceptance* ở cuối file. 12.3d-1 đã triển khai (xem *Implementation evidence*); D1 có một quyết định bổ sung về TLS tối thiểu (2026-11-27). Tài liệu hiện thực phần còn lại của [Worker Authority v1](../contracts/worker-authority-v1.md) ở hai mục *Service identity và internal listener* và *Delegation, permits và wire*, theo thiết kế T12 đã accepted ngày 2026-10-31 ([ADR-0022](../decisions/0022-controlworker-authority.md)) và bảng chia slice của [12.3b](t12-3b-iam-authority-scope.vi.md). Không đổi ADR hay nội dung contract. Không cấp quyền DB, role, CA, cert, listener, activation hay merge.
 
 ## 1. Mục tiêu
 
@@ -55,7 +55,7 @@ Mọi thành phần đều inactive. Fixture chỉ dùng CA và cert test.
 
 | # | Chủ đề | Đề xuất |
 |---|---|---|
-| D1 | Listener nội bộ | Một `WebApplication` Kestrel **riêng**, không dùng chung pipeline API cho trình duyệt. Bind đúng một địa chỉ IP:port lấy từ manifest listener (không wildcard, không địa chỉ mặc định). TLS 1.3, HTTP/1.1, `ClientCertificateMode.RequireCertificate`. Không có middleware cookie, auth, CORS, CSRF hay static. Chỉ hai endpoint: `POST /internal/v1/workflow-admissions` và `GET /internal/v1/ready` (trạng thái tối thiểu, cũng đòi mTLS). Request có header `Cookie` hoặc `Authorization` bị từ chối, và response không bao giờ set cookie. **Trong 12.3d không có composition runtime nào dựng listener**; chỉ test dựng qua một factory tường minh. |
+| D1 | Listener nội bộ | Một `WebApplication` Kestrel **riêng**, không dùng chung pipeline API cho trình duyệt. Bind đúng một địa chỉ IP:port lấy từ manifest listener (không wildcard, không địa chỉ mặc định). TLS 1.3 (**sửa đổi 2026-11-27:** TLS 1.2 tối thiểu, ưu tiên 1.3; xem *Quyết định bổ sung — TLS tối thiểu của D1*), HTTP/1.1, `ClientCertificateMode.RequireCertificate`. Không có middleware cookie, auth, CORS, CSRF hay static. Chỉ hai endpoint: `POST /internal/v1/workflow-admissions` và `GET /internal/v1/ready` (trạng thái tối thiểu, cũng đòi mTLS). Request có header `Cookie` hoặc `Authorization` bị từ chối, và response không bao giờ set cookie. **Trong 12.3d không có composition runtime nào dựng listener**; chỉ test dựng qua một factory tường minh. |
 | D2 | Xác thực TLS (không I/O DB trong handshake) | Trust tùy chỉnh đúng CA riêng của installation: `CustomRootTrust`, không dùng trust store hệ thống, `RevocationMode.NoCheck`, `DisableCertificateDownloads` (không AIA/OCSP). Leaf phải có EKU `clientAuth`, còn hạn, khóa ECDSA P-256/P-384 hoặc RSA ≥ 3072, và **đúng một** URI SAN `urn:kordra:installation:<installationId>:service:<serviceId>` với installation của host. Kết quả là `(serviceId, spkiSha256)` của leaf. Thu hồi đi qua registry (pin hết hạn, revoke, epoch), không qua CRL hay OCSP. |
 | D3 | IAM artifact revision 3 | `iam-workflow-authority-v3.sql` thay v2 (chưa deploy, giống cách v2 đã thay v1). `issue_permit` thêm tham số `p_spki_sha256` và lưu nó trên permit. **Dưới fence**, hàm đòi một pin của generation hiện hành sao cho: SPKI khớp, `not_before ≤ clock_timestamp() < not_after`, và `retired_at` rỗng hoặc sau `clock_timestamp()`. Nếu không, trả `KD024 pin_not_current`. Replay cùng permit cũng phải cùng pin. Không còn biến thể không pin. Thứ tự lock và các mã lỗi khác giữ như v2. |
 | D4 | Wire RPC schemaVersion 1 | Body có đúng các trường `schemaVersion`, `requestId` (= `permitId`), `tenantId`, `instanceId`, `stepId`, `operationId`, `expectedVersion`, `specificationHash`, `transitionKind`, `bootId`, `custodyEpoch`; trường lạ bị từ chối. Body **không** chứa `serviceId`, actor, grant hay epoch, vì service lấy từ mTLS. Giới hạn theo contract: request ≤ 16 KiB, depth ≤ 8, deadline 2 s, response ≤ 8 KiB, tối đa 16 request đang xử lý cộng hàng đợi 16 (vượt thì trả `unavailable` ngay), không redirect. Response là `issued` kèm `permitId`, `attempt`, `authorityEpoch`, `expiresAtUtc`, hoặc `denied`/`unavailable` kèm `reasonCode` cố định. Không có cookie, token hay evidence. Retry cùng `requestId` trả đúng permit cũ (duplicate) hoặc conflict. |
@@ -135,6 +135,16 @@ Thiết kế đã được duyệt. 12.3d-1 (IAM v3, port, CLI `service`) → ba
 NukeGeng đã trả lời **"Duyệt thiết kế"** cho đúng nội dung tài liệu này (D1–D11, với phương án đề xuất (a) cho D7, D8 và D9), trình với SHA-256 trước annotation `4889c66ad2ea21a23cec81bc90252180dd43b6e58083bcfbd33a06d82c4d4f95`. Bằng chứng riêng tại `.amr-local/t12-integration/t12-3d-design-acceptance/`.
 
 Accepted chỉ cho thiết kế slice 12.3d (hai PR 12.3d-1 và 12.3d-2). Không cấp quyền DB, role, CA, cert, listener, operation, activation hay merge; mỗi batch PostgreSQL cần manifest và approval riêng. Quyền push và mở PR khi gate local qua vẫn áp dụng như các slice 12.3 trước.
+
+## Quyết định bổ sung — TLS tối thiểu của D1 (2026-11-27)
+
+Khi bắt đầu 12.3d-2, thử nghiệm trên máy pilot (.NET 10.0.400, macOS 15.6, chỉ loopback với PKI sinh trong bộ nhớ) cho thấy Kestrel trên macOS **không phục vụ được TLS 1.3**: client TLS 1.3 nhận `PlatformNotSupportedException`, và switch Network.framework chỉ đổi phía client. mTLS bằng TLS 1.2 chạy được, thương lượng `TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384`, và callback kiểm chứng chỉ client vẫn được gọi. CI (`ubuntu-latest`) có TLS 1.3. Yêu cầu "chỉ TLS 1.3" chỉ có trong D1 của tài liệu này, không có trong contract hay ADR nào.
+
+NukeGeng chọn **"Tối thiểu 1.2, ưu tiên 1.3"**. Listener và client worker nhận TLS 1.2 và 1.3, và tự chọn 1.3 khi cả hai bên hỗ trợ. Mọi kiểm soát khác của D1/D2 giữ nguyên: mTLS bắt buộc, CA riêng, SAN, EKU, khóa đủ mạnh, và pin kiểm dưới fence ở mỗi request. Hệ quả chấp nhận được, khi API chạy trên Mac:
+- handshake dùng TLS 1.2, nên chứng chỉ client (gồm installation id và service id dạng UUID) đi rõ trên đường truyền;
+- không giới hạn được cipher suite trên macOS.
+
+Không chọn: giữ TLS 1.3 và chỉ chạy listener trên Linux (API của pilot Mac không host được), hoặc dừng để chọn TLS stack khác (cần ADR và dependency mới). Bằng chứng riêng tại `.amr-local/t12-integration/t12-3d2-tls-decision/`.
 
 ## Implementation evidence — 12.3d-1 (2026-11-27)
 
