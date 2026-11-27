@@ -903,3 +903,13 @@ Owner-approved design ([12.3c scope](t12-3c-writer-coverage-scope.vi.md), D1–D
 ## FEAT-IAM-001 / FEAT-WFL-001 — 12.3d-1 pinned permits and the offline service CLI — 2026-11-27
 
 Owner-approved design ([12.3d scope](t12-3d-internal-permit-scope.vi.md), D1–D11; first of two PRs). IAM artifact v3 pins every permit to the presented worker certificate SPKI and checks it under the fence (`KD024 pin_not_current`), and grants `apply_service_manifest` only to the NOLOGIN role `kordra_iam_service_admin`. The offline `service inspect|apply|spki` command applies service manifests with their AUD intent and clock floor on the IAM root and joins the writer registry as `iam.service-cli`. The 12.3b/12.3c tests move to v3. No runtime behavior change while inactive; no ADR or contract content change. Evidence: offline `OwnerFunctionV3ArtifactTests`, `ServiceManifestCommandTests` and `AuthorityFenceTests`; PostgreSQL `AuthorityFenceServiceCliDatabaseTests` and the 12.3b/12.3c tests on v3 passed on `73d85a2` (owner-approved disposable batches, cleanup verified); the first approved packet set stopped at role creation before any test because the private runner still required five run roles, also with cleanup verified; product code is unchanged. Full AMR gate `local_status: passed` on `73d85a2` (base `75f5cf1`; 2,505 passed / 0 failed / 34 expected operation-gated skips).
+
+## FEAT-IAM-001 / FEAT-WFL-001 / FEAT-AUD-001 — 12.3d-2 internal mTLS admission listener, permit RPC and worker client — 2026-11-27
+
+Owner-approved design ([12.3d scope](t12-3d-internal-permit-scope.vi.md), second of two PRs). The owner decided on 2026-11-27 that the D1 TLS floor is 1.2 with 1.3 negotiated when both sides support it, after Kestrel on the macOS pilot host proved unable to serve TLS 1.3. The changes:
+- **Listener:** a separate Kestrel listener on one explicit address requires a client certificate. The certificate is validated offline against the installation CA (direct leaf, clientAuth, strong key, exactly one installation service URI SAN), in the handshake and on every request. The listener serves only the admission and readiness endpoints, rejects cookies and bearer headers, and bounds admissions to 16 running plus 16 queued within 2 s.
+- **Permit root:** it takes the admission read lease, the fence, the exact WFL specification and the current owner facts through the issuer, then stages a `workflow.permit` AUD intent and the IAM floor on the same root. Denials are not audited.
+- **Worker side:** an inactive credential loader with private-file checks, and a client that trusts the CA plus the pinned server and fails closed.
+- **Inactive:** no runtime composition builds any of this, and a guard test forbids it.
+
+No ADR or contract content change.

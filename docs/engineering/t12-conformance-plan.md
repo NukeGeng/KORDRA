@@ -237,3 +237,23 @@ Passed on the owner-approved disposable batch (`108fabe`, cleanup verified; two 
 ## T12.3d-1 pinned permits and service CLI — 2026-11-27
 
 Passed on the owner-approved disposable batches (`73d85a2`, cleanup verified; the first packet set stopped before any test on a private-runner role-count defect, not product behavior) — the offline service CLI waits while the fence is held and advances the epoch once per applied manifest, while its exact replay commits nothing (AU03/AU04 for `iam.service-cli`). Permits require the presented pin of the service's current generation: unknown, not-yet-valid, expired and revoked-generation pins fail with `KD024`. Only the D7 role may execute `apply_service_manifest`, and no unpinned issuance remains. The 12.3b and 12.3c PostgreSQL cases pass again on IAM v3.
+
+## T12.3d-2 internal listener, permit RPC and worker client — 2026-11-27
+
+Offline evidence, AU01 subset:
+- The listener refuses in the handshake a missing client certificate and every defective one: wrong or self-signed CA, expired or not yet valid, missing or server-only EKU, missing/other/multiple/mixed SAN, another installation, weak key, CA flag.
+- It re-authenticates on every request.
+- It rejects bodies that try to supply a service, actor, grant or epoch, as well as unknown or duplicate fields, oversize bodies and excess depth.
+- It never forwards or sets cookies.
+- At most 16 admissions run at once.
+- The worker client refuses a server whose SPKI is not the pinned one.
+
+Prepared evidence (pending an owner-approved disposable batch), end-to-end through the worker client after an admitted start:
+- an issued permit pinned to the presented certificate, with its AUD intent and floor;
+- an exact replay returns the same permit with no new AUD;
+- a conflicting reuse of the request id is denied;
+- an unbound transition is denied;
+- a pin past its registry window is refused (`pin_not_current`) while the certificate still passes TLS;
+- an unavailable database fails closed.
+
+The TLS floor is 1.2 with 1.3 preferred (owner decision of 2026-11-27).

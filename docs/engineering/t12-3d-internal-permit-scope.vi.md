@@ -152,3 +152,30 @@ Không chọn: giữ TLS 1.3 và chỉ chạy listener trên Linux (API của pi
 - Host: port và `WorkflowPermitIssuer` mang pin (pin sai định dạng là `request_invalid` trước fence). CLI `service inspect|apply|spki` (`OfflineServiceCoordinator`, qua `IamServiceManifestWriter` của IAM nên Host không tự dựng function port): writer gate → root IAM → hàm IAM khóa fence và tăng epoch → thời gian tin cậy → AUD intent `iam.service-manifest` + clock floor cùng root → commit; replay trả từ receipt. Registry thêm `iam.service-cli` kèm kịch bản race.
 - Test offline: `OwnerFunctionV3ArtifactTests` (manifest, grant matrix, pin kiểm sau fence), `ServiceManifestCommandTests` (parse chặt, hash canonical, công cụ pin không đọc private key, từ chối trước khi chạm DB), `AuthorityFenceTests` (completeness gồm `iam.service-cli`). PostgreSQL trên các batch được duyệt (`73d85a2`; database và role run-id đã xoá và kiểm độc lập): `AuthorityFenceServiceCliDatabaseTests` **pass**; các test chạy lại trên v3 cũng **pass** (`AuthorityFenceIamWriterDatabaseTests`, `AuthorityFenceTenantCatalogWriterDatabaseTests`, `AuthorityFenceRemainingWriterDatabaseTests`, `WorkflowAuthorityStartDatabaseTests`, `WorkflowAuthorityWorkerDatabaseTests`). Bộ packet được duyệt đầu tiên dừng ở bước tạo role, trước khi chạy test: runner riêng vẫn đòi đúng 5 role run-id trong khi 12.3d thêm role thứ 6 (D7). Cleanup đã kiểm, product không đổi; packet sinh lại chỉ sửa phép kiểm đó và được duyệt lại.
 - Gate AMR đầy đủ trên `73d85a2` (base `main` `75f5cf1`): `local_status: passed`, 2.505 pass / 0 fail / 34 skip có gate như dự kiến (33 trước đó + race test CLI service).
+
+## Implementation evidence — 12.3d-2 (2026-11-27)
+
+- **Listener (D1, theo quyết định TLS bổ sung):** `InternalAdmissionListener` dựng Kestrel riêng.
+  - Bind đúng một địa chỉ không wildcard, lấy từ `InternalListenerManifest`: file private ngoài repo; cả file lẫn thư mục không có quyền group/other và không phải symlink.
+  - HTTP/1.1, TLS 1.2 hoặc 1.3, bắt buộc có chứng chỉ client.
+  - Chỉ có hai endpoint. Request mang `Cookie` hoặc `Authorization` bị từ chối, và response không bao giờ set cookie.
+  - Tối đa 16 request đang chạy cộng 16 chờ; vượt thì trả `unavailable/overloaded` ngay. Deadline 2 s.
+  - Response `request_invalid` kèm `Connection: close`: test offline phát hiện kết nối bị dùng lại sau khi body bị từ chối mà chưa đọc.
+- **Xác thực (D2):** `InternalServiceCertificateValidator` không I/O DB hay mạng, chạy trong handshake và chạy lại ở mỗi request.
+  - Chỉ tin đúng CA của installation, áp dụng cho cả chain mà nền tảng tự dựng.
+  - Leaf do chính CA đó cấp và không phải CA; có EKU clientAuth; còn hạn; khóa P-256/P-384 hoặc RSA ≥ 3072.
+  - SAN có đúng một mục: URI của installation và service.
+- **Wire (D4):** `InternalAdmissionWire` chỉ nhận body schemaVersion 1, tối đa 16 KiB và depth 8. Response tối đa 8 KiB, kèm `reasonCode` thuộc allowlist cố định.
+- **Root (D5, D9):** `WorkflowPermitAdmissionTransaction` chạy theo thứ tự: read lease → root `READ COMMITTED` → fence → spec WFL đúng hash → `WorkflowPermitIssuer` (pin kiểm dưới fence) → AUD `workflow.permit` (intent id = permit id) → `iam_workflow.advance_floor` → commit.
+  - Denial không ghi AUD.
+  - Replay chỉ trả permit cũ khi intent AUD gốc đã durable.
+  - Commit không rõ kết quả thì đóng admission.
+- **Worker (D8a):** `WorkerCredentialFile` kiểm quyền file trước khi đọc. `WorkflowAdmissionClient` chỉ nối tới IP:port trong credential, không proxy, redirect hay cookie; tin CA cộng pin của server; deadline 2 s; không retry hay fallback.
+- **Inactive:** guard `OwnerFunctionPocArtifactTests` cấm mọi composition runtime dựng listener hoặc root, và cấm đăng ký chúng vào DI.
+- **Test offline:** `InternalAdmissionListenerTests` (8 test) phủ:
+  - ma trận chứng chỉ âm: CA sai, tự ký, hết hạn, chưa hiệu lực, thiếu EKU hoặc chỉ có EKU server, SAN thiếu/sai/nhiều/lẫn DNS, installation khác, khóa yếu, P-521, cờ CA, và chính chứng chỉ CA;
+  - wire;
+  - listener qua loopback mTLS: handshake từ chối mọi chứng chỉ lỗi và trường hợp không có chứng chỉ; header bị cấm; content type sai; body quá cỡ; trường lạ; 404/405; ready;
+  - quá tải và deadline, đo bằng kết nối TLS mở sẵn;
+  - loader file private và client: pin server sai hoặc cổng đóng thì trả `unavailable`.
+- **PostgreSQL** (`InternalAdmissionDatabaseTests`, có gate, dùng SQL và approval manifest của test start 12.3b): end-to-end qua client worker sau một lần start có quyền. Kiểm: `issued` cùng pin, AUD và floor; replay; conflict; transition không được bind; pin hết hạn trong registry khi chứng chỉ vẫn qua TLS → `pin_not_current`; DB không sẵn sàng → `unavailable`, không ghi gì. Đang chờ batch được duyệt.
