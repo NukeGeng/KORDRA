@@ -179,8 +179,9 @@ public sealed class OwnerFunctionPocArtifactTests
     public void OwnerFunctionAdaptersAreOnlyUsedByInactiveHostCompositionAndNeverRegistered()
     {
         // 12.3b: the Host may compose the owner function ports only in these inactive workflow composition files.
+        // 12.3d-2 adds the inactive internal permit root (D5), the only caller of the issuer outside tests.
         var allowed = new[] { "WorkflowRootTransaction.cs", "IamWorkflowDelegationReissuer.cs", "WorkflowPermitIssuer.cs",
-            "WorkflowDelegationAuthority.cs" };
+            "WorkflowDelegationAuthority.cs", "WorkflowPermitAdmissionTransaction.cs" };
         var host = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Host"));
         Assert.True(Directory.Exists(host));
         foreach (var file in Directory.EnumerateFiles(host, "*.cs", SearchOption.AllDirectories)
@@ -194,7 +195,13 @@ public sealed class OwnerFunctionPocArtifactTests
                 if (allowed.Contains(Path.GetFileName(file))) continue;
                 Assert.DoesNotContain(type, text);
             }
-            Assert.DoesNotMatch(new Regex(@"Add(Singleton|Scoped|Transient)<[^>]*(FunctionPort|PermitIssuer|DelegationReissuer)"), text);
+            Assert.DoesNotMatch(new Regex(@"Add(Singleton|Scoped|Transient)<[^>]*(FunctionPort|PermitIssuer|DelegationReissuer|PermitAdmission)"), text);
+            // 12.3d (D1): no runtime composition builds the internal listener or its permit root in 12.3d.
+            if (Path.GetFileName(file) is not ("InternalAdmissionListener.cs" or "WorkflowPermitAdmissionTransaction.cs"))
+            {
+                Assert.DoesNotContain("InternalAdmissionListener", text);
+                Assert.DoesNotContain("WorkflowPermitAdmissionTransaction", text);
+            }
             // 12.3d (D6): IAM's offline service-manifest writer is used only by the offline service CLI and never registered.
             if (Path.GetFileName(file) != "OfflineServiceCoordinator.cs") Assert.DoesNotContain("IamServiceManifestWriter", text);
             Assert.DoesNotMatch(new Regex(@"Add(Singleton|Scoped|Transient)<[^>]*ServiceManifestWriter"), text);
