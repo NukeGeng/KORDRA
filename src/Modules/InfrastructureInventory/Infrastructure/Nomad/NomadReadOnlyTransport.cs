@@ -52,7 +52,13 @@ internal sealed class NomadReadOnlyTransport : IDisposable
         var addresses = IPAddress.TryParse(host, out var literal) ? [literal] : await Dns.GetHostAddressesAsync(host, ct);
         if (addresses.Length == 0 || addresses.Any(ip => !_trust.DestinationIps.Contains(Normalize(ip), StringComparer.Ordinal))) throw Unavailable();
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
-        try { await socket.ConnectAsync(new IPEndPoint(addresses[0], context.DnsEndPoint.Port), ct); return new NetworkStream(socket, ownsSocket: true); }
+        try
+        {
+            await socket.ConnectAsync(new IPEndPoint(addresses[0], context.DnsEndPoint.Port), ct);
+            if (socket.RemoteEndPoint is not IPEndPoint remote || remote.Port != _trust.ApiOrigin.Port ||
+                !_trust.DestinationIps.Contains(Normalize(remote.Address), StringComparer.Ordinal)) throw Unavailable();
+            return new NetworkStream(socket, ownsSocket: true);
+        }
         catch { socket.Dispose(); throw Unavailable(); }
     }
     private static string Normalize(IPAddress ip) => (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString();
@@ -101,11 +107,20 @@ internal sealed class NomadReadOnlyTransport : IDisposable
             if (status != 200) return new(status, [], false, null, false);
             if (response.Content.Headers.ContentLength is > 262144) throw Unavailable();
             using var body = await response.Content.ReadAsStreamAsync(budget.Token); using var output = new MemoryStream();
-            var buffer = new byte[8192]; int count;
-            while ((count = await body.ReadAsync(buffer, budget.Token)) != 0)
-            { _bytes += count; if (output.Length + count > 262144 || _bytes > 1048576) throw Unavailable(); output.Write(buffer, 0, count); }
-            return new(status, output.ToArray(), Header(response, "X-Nomad-KnownLeader") == "true",
-                Header(response, "X-Nomad-Index"), !string.IsNullOrEmpty(Header(response, "X-Nomad-NextToken")));
+            var buffer = new byte[8192];
+            try
+            {
+                int count;
+                while ((count = await body.ReadAsync(buffer, budget.Token)) != 0)
+                { _bytes += count; if (output.Length + count > 262144 || _bytes > 1048576) throw Unavailable(); output.Write(buffer, 0, count); }
+                return new(status, output.ToArray(), Header(response, "X-Nomad-KnownLeader") == "true",
+                    Header(response, "X-Nomad-Index"), !string.IsNullOrEmpty(Header(response, "X-Nomad-NextToken")));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(buffer);
+                if (output.TryGetBuffer(out var owned)) CryptographicOperations.ZeroMemory(owned.AsSpan());
+            }
         }
         finally { request.Headers.Remove("X-Nomad-Token"); }
     }

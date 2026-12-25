@@ -175,20 +175,31 @@ $fn$;
 
 CREATE FUNCTION iam_workflow.advance_floor(p_installation_id uuid, p_admitted_utc timestamp with time zone)
 RETURNS timestamp with time zone
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '1000ms' AS $fn$
 DECLARE
     v_service record;
+    v_now timestamp with time zone;
+    v_existing timestamp with time zone;
     v_floor timestamp with time zone;
 BEGIN
     SELECT * INTO v_service FROM iam_workflow.current_service();
     IF p_installation_id IS DISTINCT FROM v_service.installation_id THEN
         RAISE EXCEPTION USING ERRCODE = 'KD002', MESSAGE = 'scope_denied';
     END IF;
-    IF p_admitted_utc IS NULL OR p_admitted_utc > clock_timestamp() + interval '1 second' THEN
+    v_now := clock_timestamp();
+    IF p_admitted_utc IS NULL OR p_admitted_utc > v_now + interval '1 second' THEN
         RAISE EXCEPTION USING ERRCODE = 'KD008', MESSAGE = 'clock_floor_rejected';
     END IF;
     INSERT INTO app.iam_authority_clock_floors AS c (installation_id, admitted_utc) VALUES (p_installation_id, p_admitted_utc)
-    ON CONFLICT (installation_id) DO UPDATE SET admitted_utc = GREATEST(c.admitted_utc, EXCLUDED.admitted_utc)
+    ON CONFLICT (installation_id) DO NOTHING;
+    SELECT c.admitted_utc INTO v_existing FROM app.iam_authority_clock_floors AS c
+    WHERE c.installation_id = p_installation_id FOR UPDATE;
+    -- Worker Authority v1: never mask server or caller clock regression (> 1 s behind floor) with GREATEST.
+    IF v_existing > v_now + interval '1 second' OR v_existing > p_admitted_utc + interval '1 second' THEN
+        RAISE EXCEPTION USING ERRCODE = 'KD008', MESSAGE = 'clock_floor_rejected';
+    END IF;
+    UPDATE app.iam_authority_clock_floors AS c SET admitted_utc = GREATEST(c.admitted_utc, p_admitted_utc)
+    WHERE c.installation_id = p_installation_id
     RETURNING c.admitted_utc INTO v_floor;
     RETURN v_floor;
 END
@@ -593,11 +604,13 @@ BEGIN
             RAISE EXCEPTION USING ERRCODE = 'KD022', MESSAGE = 'manifest_conflict';
         END IF;
         IF v_exists THEN
-            IF v_service.kind <> p_service_kind OR v_service.login_name <> p_login_name THEN
+            IF v_service.kind <> p_service_kind THEN
                 RAISE EXCEPTION USING ERRCODE = 'KD022', MESSAGE = 'manifest_conflict';
             END IF;
             v_generation := v_service.generation + 1;
-            UPDATE iam_workflow.services AS s SET generation = v_generation, status = 'active', changed_at = v_now
+            -- Worker Authority v1: each service generation may map to its own database login.
+            UPDATE iam_workflow.services AS s SET generation = v_generation, status = 'active', login_name = p_login_name,
+                changed_at = v_now
             WHERE s.service_id = p_service_id;
         ELSE
             v_generation := 1;
@@ -630,10 +643,23 @@ BEGIN
             RAISE EXCEPTION USING ERRCODE = 'KD023', MESSAGE = 'too_many_pins';
         END IF;
         UPDATE iam_workflow.services AS s SET changed_at = v_now WHERE s.service_id = p_service_id;
-    ELSE
+    ELSIF p_kind = 'retire' THEN
+        -- Retirement only applies to an active service; it can never downgrade a revoked service or bump epoch as a no-op.
+        IF v_service.status <> 'active' THEN
+            RAISE EXCEPTION USING ERRCODE = 'KD022', MESSAGE = 'manifest_conflict';
+        END IF;
         v_generation := v_service.generation;
-        UPDATE iam_workflow.services AS s SET status = CASE WHEN p_kind = 'retire' THEN 'retired' ELSE 'revoked' END,
-            revoke_revision = s.revoke_revision + CASE WHEN p_kind = 'revoke' THEN 1 ELSE 0 END, changed_at = v_now
+        UPDATE iam_workflow.services AS s SET status = 'retired', changed_at = v_now
+        WHERE s.service_id = p_service_id;
+        UPDATE iam_workflow.service_pins AS p SET retired_at = v_now
+        WHERE p.service_id = p_service_id AND (p.retired_at IS NULL OR p.retired_at > v_now);
+    ELSE
+        -- Revocation is allowed from active or retired, never as a redundant epoch-bumping no-op on an already revoked service.
+        IF v_service.status = 'revoked' THEN
+            RAISE EXCEPTION USING ERRCODE = 'KD022', MESSAGE = 'manifest_conflict';
+        END IF;
+        v_generation := v_service.generation;
+        UPDATE iam_workflow.services AS s SET status = 'revoked', revoke_revision = s.revoke_revision + 1, changed_at = v_now
         WHERE s.service_id = p_service_id;
         UPDATE iam_workflow.service_pins AS p SET retired_at = v_now
         WHERE p.service_id = p_service_id AND (p.retired_at IS NULL OR p.retired_at > v_now);

@@ -55,7 +55,7 @@ public static class WorkflowReconciliationTransaction
             source.Specification.EnvironmentId != scope.EnvironmentId || source.Specification.InstanceId != scope.InstanceId)
             throw new InvalidOperationException("Reconciliation requires exact server-resolved owner scope.");
         var command = selection.BindToOwner(source.Specification, session.PrincipalId);
-        await using var held = await admission.AcquireReadAsync(ct);
+        await using var held = await admission.AcquireWriteAsync(ct);
         var original = await authority.ReadUnderAdmissionAsync(session, scope, "workflow.reconcile", ct);
         if (original is null) return new(WorkflowCommitDisposition.NoCommitAttempt, null);
         var mutation = new AuditIntent(1, Guid.NewGuid(), Guid.NewGuid(), AuditIntentStage.Mutation,
@@ -140,15 +140,9 @@ public static class WorkflowReconciliationTransaction
             }
             if ((await audit.StageAsync(mutation, ct)).Status != AuditTransactionStageStatus.Staged)
                 throw new InvalidOperationException("Reconciliation requires a fresh mutation audit.");
-            var floor = await workflow.Set<WorkflowClockFloorRecord>().SingleOrDefaultAsync(x =>
-                x.InstallationId == caseId && x.TenantId == command.TenantId, ct);
-            if (floor is null)
-                workflow.Add(new WorkflowClockFloorRecord
-                    { InstallationId = caseId, TenantId = command.TenantId, FloorUtc = mutation.OccurredAtUtc });
-            else if (floor.FloorUtc > mutation.OccurredAtUtc)
-                throw new InvalidOperationException("Reconciliation clock cannot move backwards.");
-            else floor.FloorUtc = mutation.OccurredAtUtc;
             await workflow.SaveChangesAsync(ct);
+            await WorkflowRootTransaction.StageMonotonicClockFloorAsync(workflow, caseId,
+                command.TenantId, mutation.OccurredAtUtc, "Reconciliation clock cannot move backwards.", ct);
             if (!await stillCurrent(ct) || !await verifyEvidence(ct) || admission.IsClosed || custody.IsClosed)
             {
                 await audit.RollbackAsync();

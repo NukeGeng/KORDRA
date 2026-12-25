@@ -179,7 +179,7 @@ public sealed class ArchitectureTests
         var expected = new Dictionary<string, string>
         {
             ["Microsoft.NET.Test.Sdk"] = "18.10.1", ["xunit"] = "2.9.3", ["xunit.runner.visualstudio"] = "3.1.5",
-            ["Microsoft.EntityFrameworkCore"] = "10.0.11", ["Microsoft.EntityFrameworkCore.Design"] = "10.0.11",
+            ["Microsoft.EntityFrameworkCore"] = "10.0.16", ["Microsoft.EntityFrameworkCore.Design"] = "10.0.16",
             ["Npgsql.EntityFrameworkCore.PostgreSQL"] = "10.0.3", ["WolverineFx"] = "6.59.0",
             ["WolverineFx.EntityFrameworkCore"] = "6.59.0", ["WolverineFx.Postgresql"] = "6.59.0"
         };
@@ -435,7 +435,7 @@ public sealed class ArchitectureTests
     {
         if (project == Absolute(root, WorkflowInfrastructure))
             return new Dictionary<string, string>(StringComparer.Ordinal)
-            { ["Microsoft.EntityFrameworkCore.Relational"] = "10.0.11", ["Npgsql.EntityFrameworkCore.PostgreSQL"] = "10.0.3" };
+            { ["Microsoft.EntityFrameworkCore.Relational"] = "10.0.16", ["Npgsql.EntityFrameworkCore.PostgreSQL"] = "10.0.3" };
         if (project == Absolute(root, MessagingInfrastructure))
             return new Dictionary<string, string>(StringComparer.Ordinal)
             { ["WolverineFx"] = "6.59.0", ["WolverineFx.Postgresql"] = "6.59.0" };
@@ -446,8 +446,8 @@ public sealed class ArchitectureTests
         {
             return new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["Microsoft.EntityFrameworkCore.Design"] = "10.0.11",
-                ["Microsoft.EntityFrameworkCore.Relational"] = "10.0.11",
+                ["Microsoft.EntityFrameworkCore.Design"] = "10.0.16",
+                ["Microsoft.EntityFrameworkCore.Relational"] = "10.0.16",
                 ["Npgsql.EntityFrameworkCore.PostgreSQL"] = "10.0.3"
             };
         }
@@ -455,7 +455,7 @@ public sealed class ArchitectureTests
         {
             return new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["Microsoft.EntityFrameworkCore.Design"] = "10.0.11",
+                ["Microsoft.EntityFrameworkCore.Design"] = "10.0.16",
                 ["Npgsql.EntityFrameworkCore.PostgreSQL"] = "10.0.3"
             };
         }
@@ -463,8 +463,8 @@ public sealed class ArchitectureTests
         {
             return new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["Microsoft.AspNetCore.Identity.EntityFrameworkCore"] = "10.0.11",
-                ["Microsoft.EntityFrameworkCore.Design"] = "10.0.11",
+                ["Microsoft.AspNetCore.Identity.EntityFrameworkCore"] = "10.0.16",
+                ["Microsoft.EntityFrameworkCore.Design"] = "10.0.16",
                 ["Npgsql.EntityFrameworkCore.PostgreSQL"] = "10.0.3"
             };
         }
@@ -473,7 +473,7 @@ public sealed class ArchitectureTests
         {
             return new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["Microsoft.EntityFrameworkCore.Design"] = "10.0.11"
+                ["Microsoft.EntityFrameworkCore.Design"] = "10.0.16"
             };
         }
 

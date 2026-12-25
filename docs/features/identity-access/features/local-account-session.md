@@ -2,7 +2,7 @@
 id: FEAT-IAM-002
 status: accepted
 owner: NukeGeng
-last_reviewed: 2026-10-25
+last_reviewed: 2026-12-25
 module_id: MOD-IAM
 feature_id: FEAT-IAM-002
 phase: Foundation / M1-A
@@ -229,3 +229,5 @@ ADR-0025 fixture wiring continuation: shared test-only composition captures the 
 The disposable fault-injection fixtures now pass the selected profile into the actual AUD enlistment adapter before injecting an authentication fault. The full regression also found a test initialization order error in the ART owner fixture. Its selection now precedes construction of the owner factories.
 
 T12.3c-1 (2026-11-17): `LocalAuthenticationService` accepts an optional `IAuthorityFence` (default `Inactive`, no behavior change). With the enforced fence its writers lock the authority fence before reading facts and advance the epoch only when authority changes; see FEAT-IAM-001 and the [12.3c scope](../../../engineering/t12-3c-writer-coverage-scope.vi.md). Trusted time is read only after the fence wait, so session expiry, lockout and session/audit stamps reflect the moment the writer holds the fence (PR #35 round-1 fix, PR35-IAM-FENCE-TIME-001).
+
+Review remediation (2026-12-25): `LocalAuthenticationService.InitializeBootAsync` now reads and adopts `AuthorityClockFloors` inside the transaction **after** `AcquireFenceAsync` (closing the cross-process pre-fence clock-floor TOCTOU race under 12.3c D1); `DisableOfflineAsync` advances the authority epoch only when principal status or at least one active session actually changed (12.3c D2). `Microsoft.AspNetCore.Identity.EntityFrameworkCore` and aligned EF Core packages/lockfiles bumped from `10.0.11` to `10.0.16` to remediate `GHSA-fq9x-gv3c-8fxr` (`NU1903`) and `GHSA-47j5-f64q-w7xc` (`NU1902`).

@@ -2,7 +2,7 @@
 id: FEAT-INV-001
 status: proposed
 owner: NukeGeng
-last_reviewed: 2026-10-25
+last_reviewed: 2026-12-25
 module_id: MOD-INV
 feature_id: FEAT-INV-001
 phase: MVP
@@ -387,3 +387,5 @@ T12.3a (2026-11-14): the shared `InfrastructureInventory.Bootstrap.Tests` projec
 T12.3b (2026-11-15): the shared Bootstrap test project links the IAM v2, WFL functions v2 and WFL revision 7 artifacts as fixtures; no INV behavior or contract change.
 
 T12.3c-2 (2026-11-17): target registration and lifecycle commands through `CatalogMutationCoordinator` lock the installation authority fence on the PRJ root before any subject or owner read and advance the epoch once per committed change when the enforced fence is composed (default `Inactive`; no INV behavior or contract change). The shared Bootstrap test project adds the operation-gated race test for these writers.
+
+Review remediation (2026-12-25): `NomadReadOnlyTransport` now zeroes read buffers and `MemoryStream` backing storage in `finally` and verifies post-connect `socket.RemoteEndPoint` against the pinned origin/IP allowlist (matching `KubernetesReadOnlyTransport` and `RegistryReadOnlyTransport`); `docs/contracts/openapi/nomad-workloads-v1.openapi.json` source pin refreshed with zero wire change. Shared EF Core package pins and lockfiles aligned to `10.0.16`.

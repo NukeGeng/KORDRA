@@ -140,7 +140,7 @@ public static class WorkflowReauthorizationTransaction
         ArgumentNullException.ThrowIfNull(revisions);
         if (command.ActorId != session.PrincipalId)
             throw new InvalidOperationException("Reauthorization actor differs from the current session.");
-        await using var held = await admission.AcquireReadAsync(ct);
+        await using var held = await admission.AcquireWriteAsync(ct);
         var specification = await ReadScopedSpecificationAsync(connection, root, caseId, command, projectId, environmentId, profile, ct);
         if (specification is null) return new(WorkflowCommitDisposition.NoCommitAttempt, null);
         if (await revisions.ResolveUnderAdmissionAsync(specification, ct) is not { } revisionId)
@@ -246,16 +246,9 @@ public static class WorkflowReauthorizationTransaction
 
             if ((await audit.StageAsync(mutation, ct)).Status != AuditTransactionStageStatus.Staged)
                 throw new InvalidOperationException("Reauthorization requires a fresh mutation audit.");
-            var floor = await workflow.Set<WorkflowClockFloorRecord>().SingleOrDefaultAsync(x =>
-                x.InstallationId == command.InstallationId && x.TenantId == command.TenantId, ct);
-            if (floor is null)
-                workflow.Add(new WorkflowClockFloorRecord
-                    { InstallationId = command.InstallationId, TenantId = command.TenantId, FloorUtc = mutation.OccurredAtUtc });
-            else if (floor.FloorUtc > mutation.OccurredAtUtc)
-                throw new InvalidOperationException("Reauthorization clock cannot move backwards.");
-            else
-                floor.FloorUtc = mutation.OccurredAtUtc;
             await workflow.SaveChangesAsync(ct);
+            await WorkflowRootTransaction.StageMonotonicClockFloorAsync(workflow, command.InstallationId,
+                command.TenantId, mutation.OccurredAtUtc, "Reauthorization clock cannot move backwards.", ct);
 
             if (!await stillCurrent(ct) || admission.IsClosed)
             {

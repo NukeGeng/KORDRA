@@ -387,7 +387,7 @@
   },
   "x-working-tree-source-sha256": {
     "src/Modules/InfrastructureInventory/Contracts/NomadWorkloadsV1.cs": "0a7e8bbf066f0ab92281ef140c10a0a1be00aaba78bbda5aa442a4b1f3e962af",
-    "src/Modules/InfrastructureInventory/Infrastructure/Nomad/NomadReadOnlyTransport.cs": "8f69af0e68390163f4a2eec4a6db04439e69693405e1530c517a9b4ae7702797",
+    "src/Modules/InfrastructureInventory/Infrastructure/Nomad/NomadReadOnlyTransport.cs": "b7c098fe6a9c3a11db618bcd28c35775f48982f3ec08e69144ad4fa226f3040e",
     "src/Modules/InfrastructureInventory/Infrastructure/Nomad/NomadWorkloadProjection.cs": "2c9c55f9d02310fef7cf6335bd46151131feaf250991f377d17bf26c8f20c670",
     "src/Modules/InfrastructureInventory/Infrastructure/Nomad/NomadTrustConfiguration.cs": "f933f830d039edf1934e6227f3da7484cf201ec737899044a89a185c3f9ed484",
     "src/Modules/InfrastructureInventory/Infrastructure/Nomad/NomadTargetTrust.cs": "1621b80026d9c527e73cfa01c01de4c0bb3593c496cf6fee9e11e14666dffe3a",

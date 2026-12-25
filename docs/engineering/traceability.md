@@ -2,7 +2,7 @@
 id: ENG-TRACE
 status: proposed
 owner: unassigned
-last_reviewed: 2026-11-12
+last_reviewed: 2026-12-25
 ---
 
 # Requirements ↔ Module ↔ Feature ↔ Code ↔ Tests
@@ -876,3 +876,7 @@ FEAT-TEN-001 / FEAT-PRJ-001 / FEAT-INV-001 / FEAT-IAM-001 → Worker Authority v
 ## 12.3c-3 remaining writer fence coverage — 2026-11-18
 
 FEAT-SEC-001 / FEAT-APR-001 / FEAT-APR-002 / FEAT-REL-001 / FEAT-WFL-001 / FEAT-IAM-001 → Worker Authority v1 §Linearization + authority/admission v1 writer registry + accepted [12.3c scope](t12-3c-writer-coverage-scope.vi.md) (D1–D7) → fenced `OfflineCredentialCoordinator`, `OfflineApprovalPolicyCoordinator`, `ReleaseMutationTransaction`, `ApprovalMutationTransaction`; fence-first `IamWorkflowDelegationReissuer`; `IamAuthorityFunctionWriters`; `AuthorityWriterRegistry` race coverage for every fenced writer, `sec.registry-binding` registered uncovered (PR37-SEC-REGISTRY-FENCE-001) + `Operations` (D6) → `AuthorityFenceTests` and `RaceInputsParseWithoutDatabaseAccess` (offline), `AuthorityFenceRemainingWriterDatabaseTests` (operation-gated, AU03/AU04). Evidence state: implemented, inactive by default; PostgreSQL race test passed on the owner-approved disposable batch (`108fabe`, cleanup verified; two earlier batches failed on test-input defects); full AMR gate passed on `a92b286` (2,494 passed / 0 failed / 33 expected operation-gated skips) after the stale release-approval-v1 source pin was refreshed, and again on `1bb0aeb` after the PR37-SEC-REGISTRY-FENCE-001 fix (2,494 passed / 0 failed / 33 expected operation-gated skips). Open: DRIFT-T12-002, the D6 runbook step and the registry-credential inventory decision.
+
+## Project review remediation (`fix/review-remediation`) — 2026-12-25
+
+FEAT-IAM-001 / FEAT-IAM-002 / FEAT-WFL-001 / FEAT-INV-001 / FEAT-AMR-001 / FEAT-CLIENTS-001 (+ EF `10.0.16` pin alignment across owner projects) → accepted Worker Authority v1, authority/admission v1, ADR-0012/0017/0022 and 12.3c D1/D2 → aligned Identity & EF Core pins/lockfiles from `10.0.11` to `10.0.16` (`ArchitectureTests.cs`); fixed `iam_workflow.advance_floor` (`KD008` on `> 1s` server/caller clock regression) and `apply_service_manifest` (forbid `retire` downgrading `revoked`, reject no-op retire/revoke, allow per-generation `login_name` on re-bootstrap; manifest SHA-256 `f6059c250723318ad47f5253c3bc2fd785baccc4fea8b0cdfcd6fadcc0747ac8`); moved `LocalAuthenticationService.InitializeBootAsync` floor adoption after `AcquireFenceAsync` and gated `DisableOfflineAsync` epoch advance on actual state change; switched `WorkflowReauthorizationTransaction`, `WorkflowCancellationTransaction`, `WorkflowReconciliationTransaction` to `AcquireWriteAsync` (`DRIFT-T12-002`) with atomic monotonic `StageMonotonicClockFloorAsync` across all four WFL coordinators; added `ZeroMemory` buffer scrub and post-connect endpoint check to `NomadReadOnlyTransport` (+ OpenAPI source pin refresh); excluded `.claude` from `doccheck.py`/`amr.py`/`.gitignore` and removed obsolete `.claude/worktrees/project-review-718b49`. Evidence: offline unit, tooling, architecture, SQL artifact and writer-gate regression suites (operation-gated disposable PostgreSQL re-verification pending owner approval).

@@ -84,6 +84,26 @@ public sealed class WorkflowCancellationDatabaseTests
         Assert.False(gate.IsClosed);
     }
 
+    [Fact]
+    public async Task AdmittedCancellationAcquiresWriterGateBeforeAuthorityOrDatabaseReads()
+    {
+        await using var connection = new NpgsqlConnection(
+            "Host=127.0.0.1;Database=kordra_test;Username=kordra_test;Password=SYNTHETIC");
+        var environment = Guid.NewGuid();
+        var actor = Guid.NewGuid();
+        var intent = new WorkflowCancellationIntent(CaseId, CaseId, Guid.NewGuid(), Guid.NewGuid(),
+            actor, 1, new string('a', 64));
+        var session = new Kordra.Modules.IdentityAccess.Contracts.SessionSelection(actor, new string('b', 43), Guid.NewGuid());
+        var gate = new FairAsyncReaderWriterAdmissionGate();
+        var authority = new WorkflowCommandAdmissionReader(null!, null!, null!);
+        await using var heldRead = await gate.AcquireReadAsync();
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(120));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            WorkflowCancellationTransaction.ExecuteAdmittedIsolatedAsync(connection, null!, CaseId, intent, Guid.NewGuid(),
+                environment, session, authority, gate, cts.Token));
+        Assert.Equal(System.Data.ConnectionState.Closed, connection.State);
+    }
+
     [WorkflowCancellationDatabaseFact]
     public async Task CancellationIntentAuditAndFloorAreAtomicStickyScopedAndSerializeBeforeEffects()
     {

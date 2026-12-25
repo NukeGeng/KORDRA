@@ -2,7 +2,7 @@
 id: FEAT-IAM-001
 status: proposed
 owner: unassigned
-last_reviewed: 2026-11-12
+last_reviewed: 2026-12-25
 module_id: MOD-IAM
 feature_id: FEAT-IAM-001
 phase: MVP
@@ -676,3 +676,8 @@ Accepted design: [12.3c scope](../../../engineering/t12-3c-writer-coverage-scope
 ## T12.3c-3 remaining writers join the authority fence — 2026-11-18
 
 Accepted design: [12.3c scope](../../../engineering/t12-3c-writer-coverage-scope.vi.md) (D1–D7; third of three PRs). `OfflineCredentialCoordinator` (`sec.binding`), `OfflineApprovalPolicyCoordinator` (`approval.policy`), `ReleaseMutationTransaction` (`release.mutate`) and `ApprovalMutationTransaction` (`approval.mutate`) take an optional `IAuthorityFence` (default `Inactive`) and lock it right after their IAM root begins. Every trusted-time reading used on the root comes after the fence wait; the readings before the root only deny early. Each committed change advances the epoch once (D2 as implemented: every commit of these writers; replays, denials, conflicts and invalid input commit nothing). Every fenced writer in the registry now has a race scenario: the four above plus the three 12.3b IAM functions — `iam.delegation-reissue` (through the `IWorkflowDelegationReissuer` port; the reissuer now locks the fence before reading the principal and the current delegation, and `reauthorize_delegation` re-locks it and advances once), `iam.delegation-revoke` and `iam.service-manifest` (declared by IAM in `IamAuthorityFunctionWriters`). Installation restore (D6) has no entry point: `AuthorityWriterRegistry.Operations` records it with its runbook, and `RequireEnforcedCoverage()` keeps refusing activation until that runbook step is accepted. The artifact-registry credential writer (`OfflineRegistryCredentialCoordinator`) is registered as `sec.registry-binding` without a race scenario while its inventory scope awaits an owner decision, so the guard also names it (Codex finding PR37-SEC-REGISTRY-FENCE-001). Open: DRIFT-T12-002 (WF01 reauthorization advances the epoch under the read admission lease). Evidence: offline `AuthorityFenceTests` and `RaceInputsParseWithoutDatabaseAccess`; operation-gated `AuthorityFenceRemainingWriterDatabaseTests` passed on the owner-approved disposable batch (`108fabe`, cleanup verified, after two batches failed on test-input defects); full AMR gate passed on `a92b286` and, after the PR37-SEC-REGISTRY-FENCE-001 fix, on `1bb0aeb`.
+
+### Review remediation (2026-12-25)
+
+- `iam-workflow-authority-v2.sql` (manifest SHA-256 updated to `f6059c250723318ad47f5253c3bc2fd785baccc4fea8b0cdfcd6fadcc0747ac8`): `iam_workflow.advance_floor` now locks the persisted floor row and rejects (`KD008`) when server `clock_timestamp()` or caller `p_admitted_utc` lags `> 1s` behind `admitted_utc` instead of silently masking regression with `GREATEST(...)`; `iam_workflow.apply_service_manifest` now forbids `retire` from downgrading a `revoked` service or bumping epoch on no-op retire/revoke, and allows a re-bootstrapped next generation to bind a new `login_name` per Worker Authority v1. Verified offline via `OwnerFunctionV2ArtifactTests`; disposable PostgreSQL re-verification remains operation-gated.
+- Shared `ArchitectureTests.cs` package pin matrix aligned from `10.0.11` to `10.0.16` to resolve `NU1902`/`NU1903` Identity advisories with zero warnings under locked restore.

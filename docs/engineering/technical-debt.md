@@ -2,7 +2,7 @@
 id: ENG-DEBT
 status: proposed
 owner: unassigned
-last_reviewed: 2026-10-19
+last_reviewed: 2026-12-25
 ---
 
 # Technical debt register, triage & prevention
@@ -13,7 +13,6 @@ A debt entry is a **tracked obligation**; no TODO-only debt as sole record. Ever
 ## Register
 | Debt ID | Module / feature | Symptom & evidence | Severity | Owner | Mitigation | Exit criterion | Status |
 |---|---|---|---|---|---|---|---|
-| DEBT-000 | `unassigned` | TEMPLATE ONLY — remove when starting project | low | unassigned | n/a | first real debt registered | example |
 | DEBT-AMR-001 | ENG-TOOLING / FEAT-AMR-001 | PR #1 merged on `2aa156f4`; merge-SHA docs/product CI passed; the only GitHub review is COMMENTED on older head `c95b0db`, not an independent APPROVED or provider automatic review | medium | engineering-maintainers | Owner explicitly chose solo-owner PR merge with zero required approvals; required CI and owner-only update rules remain. Keep local/native advisory review, GitHub review, merge authority and sensitive production approval distinct | Verify provider automatic review on an exact revision or explicitly decide to leave that integration unsupported; checkpoint: next feature PR | open; merge-policy decision recorded, provider integration unverified |
 | DEBT-AMR-002 | ENG-TOOLING / FEAT-AMR-001 | Historical Goal E2E reviews were stale/timed out. On 2026-10-18, CLI `0.163.0-alpha.10.2` completed F0-OPP0-INV-SPEC's native Sol High review with exact thread/turn exit, stable content, passing full gates and accepted contributor triage; see [runtime evidence](ai-orchestration/testing-and-evidence.md) | medium | engineering-maintainers | Retain old failure receipts and do not replay/promote those checkpoints. Each future CRITICAL task and milestone still needs current independent review under v3.1; ordinary PR review and provider integration remain separate | Verified native review exit observed on an exact stable task snapshot; not an architecture/production approval | closed for the missing stable native-review evidence; historical checkpoint failures remain historical |
 | DEBT-AMR-003 | ENG-TOOLING / FEAT-AMR-001 | Local AMR cannot inspect the active desktop coordinator model, control native GOAL status, or bind direct coordinator edits to a terminal execution receipt; manual selection stays unverified and direct edits cannot complete a checkpoint | medium | engineering-maintainers | Keep runtime claims unverified and use the serial native `goal step` runner for task-bound execution; validate checkpoint source/Git/task identity and use native desktop Goal controls for pause/continue | Session-bound model observation, coordinator execution receipts and native Goal controls are verified end-to-end; otherwise retain the explicit limits | open |
@@ -65,3 +64,8 @@ FEAT-MSG-001 / NukeGeng / operational-gap / open. See DRIFT-T12-001 in [architec
 ### DRIFT-T12-001 cleanup disposition — 2026-10-30
 
 NukeGeng separately authorized deletion of exactly the two T12 native queue tables and their dependent indexes. Read-only attribution found one technical DeliveryProbe matching the approved fixed case and an empty scheduled queue. With no active fixture children, cleanup acquired table locks in a bounded transaction and dropped the two exact tables without CASCADE. Verification confirms the schema was retained and has zero relations. No HBA change or other object deletion occurred. Private receipt: `residual-default-transport-cleanup-receipt.json`. Residual-object DEBT-T12-001 is closed for cleanup; schema isolation regression and corrected restricted-runtime evidence remain part of final PoC validation, not automatic T12/runtime acceptance.
+
+## Review remediation & remaining open obligations — 2026-12-25
+
+- **Closed locally (`fix/review-remediation`):** `NU1902`/`NU1903` advisories on Identity/EF `10.0.11` resolved by aligning pinned packages and lockfiles to `10.0.16` (locked restore + Release build `0 Warning(s), 0 Error(s)`); `.claude` nested worktree exclusion fixed in `doccheck.py`/`amr.py`/`.gitignore` with unit regression; `iam_workflow.advance_floor`, `apply_service_manifest`, `InitializeBootAsync`, `DisableOfflineAsync`, WFL `AcquireWriteAsync` + atomic `clock_floor` upsert, and `NomadReadOnlyTransport` buffer scrubbing fixed with offline test coverage.
+- **Open (operation-gated before activation):** owner-approved disposable PostgreSQL re-verification of updated `iam-workflow-authority-v2.sql` (`advance_floor` regression `KD008`, `apply_service_manifest` revocation/login-rotation) and WFL concurrent `clock_floor` upsert; existing 12.3c activation blockers (`sec.registry-binding` inventory decision and D6 `installation.restore` runbook step).
