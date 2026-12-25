@@ -2,7 +2,7 @@
 id: DOC-README
 status: proposed
 owner: unassigned
-last_reviewed: 2026-10-20
+last_reviewed: 2026-12-25
 ---
 
 # Tổng mục lục tài liệu
@@ -22,7 +22,7 @@ last_reviewed: 2026-10-20
 | Evidence lifecycle & AI tool boundary | [`engineering/status-evidence-policy.md`](engineering/status-evidence-policy.md), [`engineering/ai-tooling-boundary.md`](engineering/ai-tooling-boundary.md) |
 | Kiến trúc / component | [`architecture/`](architecture/README.md) |
 | Source tree / .NET solution structure | [Architecture proposal and repository audit](architecture/README.md), [ADR-0009](decisions/0009-source-architecture.md) |
-| Product / frontend repository ownership | [Clients submodule workflow](engineering/clients-development.md), [accepted narrow ADR-0012](decisions/0013-clients-git-submodule.md) |
+| Product / frontend repository ownership | [Clients submodule workflow](engineering/clients-development.md), [accepted narrow ADR-0013](decisions/0013-clients-git-submodule.md) |
 | Tại sao đã chọn X? | [`decisions/`](decisions/README.md) |
 | Module nào sở hữu nghiệp vụ? | [`governance/module-feature-definition.md`](governance/module-feature-definition.md), [`features/`](features/README.md) |
 | Thay đổi permission hoặc Super Admin | [`architecture/security-multitenancy.md`](architecture/security-multitenancy.md), [`contracts/permissions.md`](contracts/permissions.md) |
@@ -67,3 +67,10 @@ Nhiều tài liệu vẫn là `proposed`; đọc trạng thái từng file. ADR-
 ### Comprehensive feature design and Luna handoff — 2026-10-20
 
 Read the [delivery design](architecture/control-plane-delivery-design.md), [Luna tasks](engineering/luna-implementation-handoff.md), [local authentication feature](features/identity-access/features/local-account-session.md) and [accepted scoped ADR-0012](decisions/0012-operator-pilot-runtime-foundation.md). Foundation T01–T07 and their narrow runtime contracts are accepted; later provider/distributed-workflow choices remain proposed. Product implementation and test evidence are tracked by their owner features.
+
+### Later accepted slices T08–T12.3c — 2026-12-25
+
+Subsequent scoped designs and implementations merged on `main` through PR #38 (`75f5cf1`):
+- **T08–T09 (Credentials & Read-Only Providers):** [ADR-0014](decisions/0014-resource-policy-v1.md), [ADR-0015](decisions/0015-credential-boundary-preparation.md), [ADR-0016](decisions/0016-kubernetes-workload-observation.md), [ADR-0017](decisions/0017-nomad-workload-observation.md) and contracts [resource-policy-v1](contracts/resource-policy-v1.md), [credential-boundary-v1](contracts/credential-boundary-v1.md), [kubernetes-workloads-v1](contracts/kubernetes-workloads-v1.md), [nomad-workloads-v1](contracts/nomad-workloads-v1.md).
+- **T10–T11 (Artifacts, Release Intent & Approvals):** [ADR-0018](decisions/0018-project-artifact-registration.md), [ADR-0005](decisions/0005-immutable-release.md) and contracts [artifact-registration-v1](contracts/artifact-registration-v1.md), [release-approval-v1](contracts/release-approval-v1.md).
+- **T12.0–T12.3c (Messaging, Durable Workflow & Writer Fence Coverage):** [ADR-0019](decisions/0019-durable-transport-workflow-bootstrap.md)–[ADR-0025](decisions/0025-disposable-regression-database-profile.md), [durable-messaging-v1](contracts/durable-messaging-v1.md), [durable-workflow-v1](contracts/durable-workflow-v1.md), [worker-authority-v1](contracts/worker-authority-v1.md), [12.3b scope](engineering/t12-3b-iam-authority-scope.vi.md) and [12.3c scope](engineering/t12-3c-writer-coverage-scope.vi.md). ControlWorker activation remains gated by `AuthorityWriterRegistry.RequireEnforcedCoverage()` and T12.3d–f / T12.4.

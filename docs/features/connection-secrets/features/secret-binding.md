@@ -2,7 +2,7 @@
 id: FEAT-SEC-001
 status: proposed
 owner: NukeGeng
-last_reviewed: 2026-10-26
+last_reviewed: 2026-12-25
 module_id: MOD-SEC
 feature_id: FEAT-SEC-001
 phase: MVP
@@ -252,3 +252,5 @@ T12.3c-1 (2026-11-17): `AuthorityWriterRegistry` gained a per-writer fence race 
 T12.3c-2 (2026-11-17): `AuthorityWriterRegistry` also records race scenarios for the TEN, catalog and resource-policy writers; `sec.binding` stays uncovered until 12.3c-3 (no SEC behavior change).
 
 T12.3c-3 (2026-11-18): `OfflineCredentialCoordinator` accepts an optional `IAuthorityFence` (default `Inactive`, no behavior change). With the enforced fence its IAM root locks the installation fence before the tenant, target and binding reads (the tenant and target checks moved under the fence; trusted time is read after the wait) and advances the epoch once per committed bind, rotate or revoke. An exact command replay is answered before the root begins and takes no fence. `sec.binding` is now covered in `AuthorityWriterRegistry`. The artifact-registry credential writer (`OfflineRegistryCredentialCoordinator`) is not fenced; it is registered as `sec.registry-binding` without a race scenario and keeps activation blocked until its inventory scope is decided (Codex finding PR37-SEC-REGISTRY-FENCE-001).
+
+Dependency patch sync (2026-12-25): aligned EF Core package pins and lockfiles from `10.0.11` to `10.0.16` to remediate `NU1902`/`NU1903` Identity advisories across the solution; no credential boundary behavior or `sec.registry-binding` activation-guard change.

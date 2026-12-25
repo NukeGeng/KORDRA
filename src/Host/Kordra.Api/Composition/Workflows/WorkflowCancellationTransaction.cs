@@ -43,7 +43,7 @@ public static class WorkflowCancellationTransaction
         ArgumentNullException.ThrowIfNull(authority);
         if (intent.ActorId != session.PrincipalId)
             throw new InvalidOperationException("Cancellation actor differs from the current session.");
-        await using var held = await admission.AcquireReadAsync(ct);
+        await using var held = await admission.AcquireWriteAsync(ct);
         var scope = new WorkflowReadScope(intent.TenantId, projectId, environmentId, intent.InstanceId);
         var original = await authority.ReadUnderAdmissionAsync(session, scope, "workflow.cancel", ct);
         if (original is null) return new(WorkflowCommitDisposition.NoCommitAttempt, null);
@@ -119,16 +119,9 @@ public static class WorkflowCancellationTransaction
             if ((await audit.StageAsync(mutation, ct)).Status != AuditTransactionStageStatus.Staged)
                 throw new InvalidOperationException("Cancellation requires a fresh mutation audit.");
 
-            var floor = await workflow.Set<WorkflowClockFloorRecord>().SingleOrDefaultAsync(x =>
-                x.InstallationId == intent.InstallationId && x.TenantId == intent.TenantId, ct);
-            if (floor is null)
-                workflow.Add(new WorkflowClockFloorRecord
-                    { InstallationId = intent.InstallationId, TenantId = intent.TenantId, FloorUtc = mutation.OccurredAtUtc });
-            else if (floor.FloorUtc > mutation.OccurredAtUtc)
-                throw new InvalidOperationException("Cancellation clock cannot move backwards.");
-            else
-                floor.FloorUtc = mutation.OccurredAtUtc;
             await workflow.SaveChangesAsync(ct);
+            await WorkflowRootTransaction.StageMonotonicClockFloorAsync(workflow, intent.InstallationId,
+                intent.TenantId, mutation.OccurredAtUtc, "Cancellation clock cannot move backwards.", ct);
 
             if (!await stillCurrent(ct) || admission.IsClosed)
             {

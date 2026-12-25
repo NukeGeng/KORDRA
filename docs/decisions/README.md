@@ -2,7 +2,7 @@
 id: ADR-INDEX
 status: proposed
 owner: unassigned
-last_reviewed: 2026-10-25
+last_reviewed: 2026-12-25
 ---
 
 # Architecture Decision Records (ADRs)
@@ -15,7 +15,7 @@ ADR tracks **why** a design was chosen; status initially `proposed`, so not a fi
 | [0002](0002-messaging-durability.md) | Wolverine + PostgreSQL durability first |
 | [0003](0003-tenant-authorization.md) | Accepted narrow permission/trusted-scope baseline; no IAM/login/storage runtime adoption |
 | [0004](0004-single-writer-reconciliation.md) | Single desired-state writer/controller owner |
-| [0005](0005-immutable-release.md) | Proposed exact T11 release-intent/policy/approval decision; awaiting owner acceptance |
+| [0005](0005-immutable-release.md) | Accepted exact T11 release-intent/policy/approval decision (2026-10-27); merged PR #21; deployment execution remains separate |
 | [0006](0006-driver-capabilities.md) | Adapter capability model |
 
 | [0007](0007-reference-testbed-not-product.md) | Reference environment is a bounded testbed, not product architecture |
@@ -29,7 +29,11 @@ ADR tracks **why** a design was chosen; status initially `proposed`, so not a fi
 | [0013](0013-clients-git-submodule.md) | Accepted narrow independent Clients repository/submodule at the original root path; no UI stack or broader ADR-0009 acceptance |
 | [0014](0014-resource-policy-v1.md) | Accepted exact T06 resource-policy supplement on 2026-10-22: IAM immutable policy/head, exact PRJ binding, fixed target.read eligibility and U/D compatibility; implementation evidence pending |
 
-| [0015](0015-credential-boundary-preparation.md) | Accepted exact T08 credential boundary, offline SEC metadata and bounded native macOS Keychain child; synthetic fixture separately authorized, implementation pending |
+| [0015](0015-credential-boundary-preparation.md) | Accepted exact T08 credential boundary, offline SEC metadata and bounded native macOS Keychain child; synthetic fixture separately authorized |
+| [0016](0016-kubernetes-workload-observation.md) | Accepted scoped T09.1a–d Kubernetes workload observation design (2026-10-24); live cluster T09.1e remains gated |
+| [0017](0017-nomad-workload-observation.md) | Accepted scoped T09.2a–d Nomad workload observation design (2026-10-24); merged PR #18 |
+| [0018](0018-project-artifact-registration.md) | Accepted scoped T10.1a–f digest-first project artifact registration (2026-10-25); merged PR #19 |
+| [0019](0019-durable-transport-workflow-bootstrap.md) | Accepted scoped T12.0 MSG/EF/PostgreSQL/Wolverine compatibility PoC (2026-10-30) |
 
 ## T09.1 Kubernetes workload proposal — preparation before acceptance, 2026-10-24
 
@@ -69,7 +73,7 @@ T11 PR #21 đã merge thành main `69c5d86f3bc85a23636a475a8785543f1641df84`; re
 NukeGeng duyệt ADR-0019 đúng phạm vi compatibility/fault PoC, candidate pins Wolverine 6.59.0, EF/Npgsql hiện có và test-only UUID fixtures trong kordra_test. Exact proposal hashes/approval receipt được lưu riêng; ADR-0019 được accepted cho scope đó, chưa triển khai và chưa có kết quả compatibility. Toàn bộ T12.1–T12.4, distributed authority, runtime ControlWorker và real-host/provider operations vẫn gated. Case runtime least-privilege chưa thể coi đạt bằng database-owner role; không có quyền tạo role bổ sung. Phiên Sol High hiện tại chỉ ghi nhận approval/handoff, không thực thi Developer task.
 
 
-| [0020](0020-messaging-runtime-adoption.md) | Proposed T12.1 MSG runtime kernel/public transaction adapter, schema/ACL, contract/retention and guarded AUD fixture seam; no activation or operational approval |
+| [0020](0020-messaging-runtime-adoption.md) | Accepted scoped T12.1a–f MSG runtime kernel/public transaction adapter, schema/ACL, contract/retention and guarded AUD fixture seam (2026-10-30); no activation or operational approval |
 
 
 ADR-0020 được NukeGeng accepted ngày 2026-10-30 đúng phạm vi runtime kernel T12.1a–f + guarded AUD isolated-test seam. Proposal bytes đã đóng băng trước annotation; không activation hoặc operational approval. Các dòng proposed trước đây giữ như dated proposal history.
@@ -77,7 +81,7 @@ ADR-0020 được NukeGeng accepted ngày 2026-10-30 đúng phạm vi runtime ke
 | [0021](0021-durable-workflow-persistence.md) | Accepted scoped design T12.2 persisted workflow/CAS/timer/recovery and scoped workflow actions |
 | [0022](0022-controlworker-authority.md) | Accepted scoped design T12.3 service identity/current distributed admission/owner SQL ports and independent ControlWorker |
 | [0023](0023-workflow-qualification.md) | Accepted scoped design T12.4 fault and independent-host/Mac-close qualification; operation approval remains separate |
-| [0024](0024-workflow-action-policy.md) | Proposed T12.2e action-specific workflow resource policy within existing IAM and PRJ ownership |
+| [0024](0024-workflow-action-policy.md) | Accepted scoped T12.2e action-specific workflow resource policy within existing IAM and PRJ ownership (2026-11-07) |
 
 | [0025](0025-disposable-regression-database-profile.md) | Accepted scoped explicit disposable test database profile; existing data/default/runtime targets preserved; separate DB operation approval required |
 

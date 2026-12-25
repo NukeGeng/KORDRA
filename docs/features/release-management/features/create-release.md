@@ -2,7 +2,7 @@
 id: FEAT-REL-001
 status: accepted
 owner: NukeGeng
-last_reviewed: 2026-10-27
+last_reviewed: 2026-12-25
 module_id: MOD-REL
 feature_id: FEAT-REL-001
 phase: MVP
@@ -170,3 +170,5 @@ The ADR-0025 release rollback fixture now enlists on the selected disposable dat
 The approved v4 disposable run passed all 23 REL tests, including the enlisted caller-transaction path. Independent cleanup verified the disposable database was absent.
 
 T12.3c-3 (2026-11-18): `ReleaseMutationTransaction` accepts an optional `IAuthorityFence` (default `Inactive`, no behavior change). With the enforced fence its IAM root locks the installation fence right after it begins, before the receipt, revision and selection reads; every trusted-time reading on the root comes after the wait. Every committed draft, freeze or retirement advances the epoch once; an exact replay verifies its receipt under the fence and commits nothing.
+
+Dependency patch sync (2026-12-25): aligned EF Core package pins and lockfiles from `10.0.11` to `10.0.16` to remediate `NU1902`/`NU1903` Identity advisories across the solution; no release behavior, schema or wire change.

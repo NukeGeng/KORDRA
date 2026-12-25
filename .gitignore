@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 .amr-local/
+.claude/
 **/bin/
 **/obj/
 **/TestResults/

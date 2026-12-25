@@ -5,7 +5,7 @@ module_id: ENG-TOOLING
 status: implemented
 owner: engineering-maintainers
 phase: Foundation
-last_reviewed: 2026-10-21
+last_reviewed: 2026-12-25
 source_paths: [".gitmodules", "clients", "docs/tooling/submodulecheck.py", "docs/tooling/doccheck.py", "docs/tooling/amr.py", "docs/tooling/changeguard.py", ".github/workflows/docs-ci.yml"]
 test_paths: ["docs/tooling/tests/test_submodule_boundary.py"]
 ---
@@ -66,3 +66,7 @@ T08 increases only the serial Product test stage timeout in docs/tooling/amr.py 
 ### Shared gate runner timeout option — 2026-10-30
 
 The co-owned amr.py gate runner adds an explicit bounded product-test timeout (default 300 seconds; permitted 1..1800), with timeout still failing. Clients pin checking, frontend isolation, provider settings and submodule ownership are unchanged; this option does not recursively test Clients.
+
+### Local `.claude` exclusion regression — 2026-12-25
+
+`doccheck.py` and `amr.py` now exclude local `.claude/` worktrees without relaxing `.gitmodules` boundary enforcement; `test_submodule_boundary.py` adds a regression confirming `.claude/worktrees/` is ignored while unregistered submodules still trigger detection when `.gitmodules` is absent. Clients pin and frontend ownership are unchanged.

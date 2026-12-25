@@ -2,10 +2,16 @@
 id: PROD-ROADMAP
 status: proposed
 owner: unassigned
-last_reviewed: 2026-10-27
+last_reviewed: 2026-12-25
 ---
 
 # Delivery roadmap & architecture maturity
+
+## Verified repository sync & review remediation — 2026-12-25
+
+Since the historical 2026-11-01 note below, `main` advanced through PR #38 (`75f5cf1`), merging T12.2d–f (workflow timers, operator cancel/reconcile, ADR-0024 action policy, ADR-0025 disposable regression profile, WF01 reauthorization), T12.3a (owner SQL function PoC, PR #33), T12.3b (IAM workflow authority/delegations/permits/service registry, PR #34) and T12.3c-1..3 (authority fence coverage across IAM/TEN/catalog/policy/SEC/APR/REL and 12.3b functions, PRs #35/#36/#38; `Inactive` default, activation still gated by `sec.registry-binding` and `installation.restore` D6).
+
+On `fix/review-remediation` (from `origin/main@75f5cf1`): remediated the `NU1902`/`NU1903` Identity advisories by aligning EF Core / Identity package pins from `10.0.11` to `10.0.16`; tightened `iam_workflow.advance_floor` (`KD008` on `> 1s` clock regression), `apply_service_manifest` (forbid `retire` downgrading `revoked`; allow per-generation `login_name` on re-bootstrap; reject no-op retire/revoke), `InitializeBootAsync` (read persisted clock floor after fence wait), `DisableOfflineAsync` (D2 no-op epoch preservation), WFL operator mutations (`AcquireWriteAsync` + atomic monotonic `StageMonotonicClockFloorAsync` for `DRIFT-T12-002`), `NomadReadOnlyTransport` buffer scrubbing/endpoint check, and `.claude` exclusion in `doccheck.py`/`amr.py`. ControlWorker activation (12.3d–f / T12.4) and T13 deployment execution remain separately gated.
 
 ## Current T11 design boundary — 2026-10-27
 
@@ -69,23 +75,23 @@ The independent native GPT-6.1 Sol High review of ADR-0009 and its six specs com
 
 | Module | Feature | Actual product implementation |
 |---|---|---|
-| MOD-IAM | FEAT-IAM-001 / FEAT-IAM-002 | T01–T03 persistence/audit/local authentication merged at main 25bd7e7; T04 role-definition owner implementation is local with targeted tests; T06 protected authorization enforcement remains pending |
-| MOD-TEN | FEAT-TEN-001 | T04 local owner persistence/handlers and targeted PostgreSQL tests; no HTTP routes or real provisioning; T05/T06 wiring pending |
+| MOD-IAM | FEAT-IAM-001 / FEAT-IAM-002 | T01–T04/T06/T12.3a–c merged on `main@75f5cf1`: local auth/sessions, role definitions, resource policies, workflow authority v2 SQL/ports and enforced fence port (default `Inactive`); Identity/EF pins bumped to `10.0.16` on `fix/review-remediation` |
+| MOD-TEN | FEAT-TEN-001 | T04/T06/T12.3c-2 merged on `main@75f5cf1`: tenant/membership/assignment owner persistence, provenance validation and fence participation (default `Inactive`) |
 | MOD-PAD | FEAT-PAD-001 | Not implemented; scoped support/elevation policy open |
-| MOD-PRJ | FEAT-PRJ-001 | T05 local catalog/lifecycle/classification/policy/association owner implementation and PostgreSQL tests; T06 production adapters/HTTP pending |
-| MOD-INV | FEAT-INV-001 | I1 local loopback API and inventory contracts implemented/verified; T05 target metadata/atomic association is locally implemented; real Kubernetes/Helm reads remain unimplemented |
-| MOD-SEC | FEAT-SEC-001 | Not implemented; secret provider binding and access policy open |
-| MOD-ART | FEAT-ART-001 | I1 merged via PR #1 at `2aa156f4`; merge-SHA docs/product CI passed; scoped ADR-0008 accepted; registry-backed registration not implemented |
-| MOD-REL | FEAT-REL-001 | Not implemented; artifact/catalog/approval dependencies unmet |
-| MOD-APR | FEAT-APR-001 | Not implemented; policy/SoD/expiry/spec binding prerequisites unmet |
-| MOD-MSG | FEAT-MSG-001 | Not implemented; durable transport/storage ADR open |
-| MOD-WFL | FEAT-WFL-001 | Not implemented; message/lease/recovery contracts not validated |
-| MOD-DEP | FEAT-DEP-001 | Not implemented; workflow/approval/driver dependencies unmet |
+| MOD-PRJ | FEAT-PRJ-001 | T05/T06/T12.2e/T12.3c-2 merged on `main@75f5cf1`: project/app/environment catalog, environment-v2, workflow action policy bindings and fence participation (default `Inactive`) |
+| MOD-INV | FEAT-INV-001 | I1/T05/T07/T09/T12.3c-2 merged on `main@75f5cf1`: loopback API, target metadata, bounded read, Kubernetes & Nomad read-only workload observation adapters and fence participation; Helm/OBS health remain gated |
+| MOD-SEC | FEAT-SEC-001 | T08/T10/T12.3c-3 merged on `main@75f5cf1`: offline credential & registry-credential bindings, bounded native macOS Keychain child, U/C/D broker and `sec.binding` fence (`sec.registry-binding` inventory `[NEEDS-DECISION]` still blocks activation) |
+| MOD-ART | FEAT-ART-001 | I1 + T10.1a–f merged via PR #1 / PR #19: immutable OCI digest domain, registry-verified project artifact catalog, HTTPS routes and recovery; live registry T10.1g separately gated |
+| MOD-REL | FEAT-REL-001 | T11 + T12.3c-3 merged via PR #21 / PR #38: immutable release intent draft/freeze/retire, HTTPS routes, recovery and fence participation (`executionAuthorized=false`) |
+| MOD-APR | FEAT-APR-001 / FEAT-APR-002 | T11 + T12.3c-3 merged via PR #21 / PR #38: approval policy manifests, SoD/TTL approval request/decision transactions, HTTPS routes and fence participation |
+| MOD-MSG | FEAT-MSG-001 | T12.0–T12.1 merged via PR #23: durable PostgreSQL/Wolverine messaging kernel, caller-owned envelope stager, receipts and schema/ACL guards (inactive; CAP01 ledger in 12.3e) |
+| MOD-WFL | FEAT-WFL-001 | T12.2a–f + T12.3a–c merged through PR #38: durable workflow persistence/rev 1–7, timers/wakes, cancel/reconcile/reauth roots, WFL owner SQL functions v2 (inactive; ControlWorker/HTTP activation in 12.3d–f) |
+| MOD-DEP | FEAT-DEP-001 | Not implemented; T13 execution plan/driver/provider qualification pending |
 | MOD-AGT | FEAT-AGT-001 | Not implemented; enrollment trust/target scope decisions open |
 | MOD-DRV | FEAT-DRV-001 | Not implemented; approved-operation/capability contract validation pending |
 | MOD-OBS | FEAT-OBS-001 | Not implemented; observation trust/freshness contracts pending |
 | MOD-REC | FEAT-REC-001 | Not implemented; inventory/observations/single-writer mode required |
-| MOD-AUD | FEAT-AUD-001 | T02 append/lookup source, isolated PostgreSQL tests and deterministic gates passed; native checkpoint lacks a receipt and remains failed; audit query/export remains unimplemented |
+| MOD-AUD | FEAT-AUD-001 | T02 + T12.3a merged on `main@75f5cf1`: immutable enlisted audit append/lookup, canonical intent hashing and `aud_append_bound_intent` owner SQL function (inactive); query/export remains unimplemented |
 | MOD-CI | FEAT-CI-001 | Not implemented; provider identity/signature/dedup contracts pending |
 | MOD-NOT | FEAT-NOT-001 | Not implemented; authorized event-driven notification prerequisites unmet |
 | MOD-SCH | FEAT-SCH-001 | Not implemented; durable timer/timezone/change-window policy pending |
