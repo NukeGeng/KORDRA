@@ -34,27 +34,43 @@ public static class Program
                 {
                     using var custodyLock = WorkerCustodyLock.Acquire(manifest.LockFilePath);
                     var custody = new WorkerCustodyCoordinator(manifest.InstallationId, Guid.NewGuid(), custodyEpoch: 1,
-                        manifest.ConsumerConcurrency, manifest.MaxQueuedReceives);
+                        manifest.ConsumerConcurrency, manifest.MaxQueuedReceives, custodyLock.UnknownMarkerPath);
                     using var admissionClient = new WorkflowAdmissionClient(credential, () => DateTimeOffset.UtcNow);
                     using var shutdown = new CancellationTokenSource();
-                    Console.CancelKeyPress += (_, e) => { e.Cancel = true; shutdown.Cancel(); };
-                    AppDomain.CurrentDomain.ProcessExit += (_, _) => shutdown.Cancel();
-
-                    while (!shutdown.IsCancellationRequested && !custody.HasUnresolvedUnknown)
+                    ConsoleCancelEventHandler onCancel = (_, e) =>
                     {
-                        var storage = StorageHealthAdmissionGate.Evaluate(manifest.TryLoadStorageHealth(),
-                            manifest.InstallationId, DateTimeOffset.UtcNow);
-                        var issuerReady = await admissionClient.CheckReadyAsync(shutdown.Token).ConfigureAwait(false);
-                        var report = WorkerReadinessGate.Evaluate(new WorkerReadinessSnapshot(
-                            custodyLock.IsHeld, custody.IsDraining, custody.HasUnresolvedUnknown, issuerReady,
-                            ClockWithinTolerance: true, storage, ActiveInstances: 0, manifest.MaxActiveInstances));
-                        _ = report;
-                        try { await Task.Delay(TimeSpan.FromSeconds(1), shutdown.Token).ConfigureAwait(false); }
-                        catch (OperationCanceledException) { break; }
-                    }
+                        e.Cancel = true;
+                        try { shutdown.Cancel(); } catch (ObjectDisposedException) { }
+                    };
+                    EventHandler onProcessExit = (_, _) =>
+                    {
+                        try { shutdown.Cancel(); } catch (ObjectDisposedException) { }
+                    };
+                    Console.CancelKeyPress += onCancel;
+                    AppDomain.CurrentDomain.ProcessExit += onProcessExit;
+                    try
+                    {
+                        while (!shutdown.IsCancellationRequested && !custody.HasUnresolvedUnknown)
+                        {
+                            var storage = StorageHealthAdmissionGate.Evaluate(manifest.TryLoadStorageHealth(),
+                                manifest.InstallationId, DateTimeOffset.UtcNow);
+                            var issuerReady = await admissionClient.CheckReadyAsync(shutdown.Token).ConfigureAwait(false);
+                            var report = WorkerReadinessGate.Evaluate(new WorkerReadinessSnapshot(
+                                custodyLock.IsHeld, custody.IsDraining, custody.HasUnresolvedUnknown, issuerReady,
+                                ClockWithinTolerance: true, storage, ActiveInstances: 0, manifest.MaxActiveInstances));
+                            _ = report;
+                            try { await Task.Delay(TimeSpan.FromSeconds(1), shutdown.Token).ConfigureAwait(false); }
+                            catch (OperationCanceledException) { break; }
+                        }
 
-                    await custody.DrainAsync(TimeSpan.FromSeconds(manifest.DrainTimeoutSeconds)).ConfigureAwait(false);
-                    return custody.HasUnresolvedUnknown ? 3 : 0;
+                        await custody.DrainAsync(TimeSpan.FromSeconds(manifest.DrainTimeoutSeconds)).ConfigureAwait(false);
+                        return custody.HasUnresolvedUnknown ? 3 : 0;
+                    }
+                    finally
+                    {
+                        Console.CancelKeyPress -= onCancel;
+                        AppDomain.CurrentDomain.ProcessExit -= onProcessExit;
+                    }
                 }
                 finally
                 {

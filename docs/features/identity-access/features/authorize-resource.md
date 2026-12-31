@@ -713,7 +713,12 @@ Accepted design: [12.3d scope](../../../engineering/t12-3d-internal-permit-scope
 7. `iam_workflow.advance_floor`;
 8. commit.
 
-Denials write no AUD (D9). An exact replay returns the original permit only when its intent is durable. An unknown commit closes admission.
+Denials write no AUD (D9). An exact replay returns the original permit only when the presented certificate pin and service generation are still current under the fence, the permit has not expired, and its intent is durable. An unknown commit closes admission.
+
+### PR #41 Codex review remediation (2027-01-01)
+
+- `InternalAdmissionWire.Parse` now rejects out-of-range `expectedVersion` (`< 1` or `>= long.MaxValue`) at the wire boundary (`400 request_invalid`) instead of letting the database check constraint fail as `503 unavailable`.
+- `iam-workflow-authority-v3.sql` (manifest SHA-256 `8e662a325e1848d13736b5d89a71584a6171ee02cf55eaefcab402805b03924f`): `iam_workflow.issue_permit` now validates the active worker service and current certificate pin (`KD024 pin_not_current`) under the fence **before** checking exact replay, requires matching service generation on replay, and caps `expires_at` at `LEAST(v_now + interval '2 seconds', v_delegation.valid_until, v_pin_expires_at)`; `iam_workflow.consume_permit` also rechecks the pinned certificate window under the fence (`KD024`); `WorkflowPermitAdmissionTransaction` additionally refuses already-expired replayed permits (`authority_expired`). Verified offline via `InternalAdmissionListenerTests` and `OwnerFunctionV3ArtifactTests`.
 
 Inactive by default: no runtime composition builds the listener or the root, and `OwnerFunctionPocArtifactTests` now forbids it.
 
@@ -723,6 +728,6 @@ Evidence:
 
 ## T12.3c blocker closure (`sec.registry-binding` & D6 restore) — 2026-12-31
 
-Per owner decision (`2026-12-31`), `OfflineRegistryCredentialCoordinator` (`sec.registry-binding`) now locks `IAuthorityFence` (default `Inactive`) before reading owner facts and advances the epoch once per committed change, with its race scenario registered in `AuthorityWriterRegistry` and added to `AuthorityFenceRemainingWriterDatabaseTests` (operation-gated). The D6 `installation.restore` offline epoch-advance runbook step in [backup-restore-runbook.md](../../../operations/backup-restore-runbook.md) is accepted (`RunbookStepAccepted = true`). `AuthorityWriterRegistry.RequireEnforcedCoverage()` now passes offline (`AuthorityFenceTests`); runtime activation remains gated by 12.3e/f and approved PostgreSQL batches.
+Per owner decision (`2026-12-31`), `OfflineRegistryCredentialCoordinator` (`sec.registry-binding`) now locks `IAuthorityFence` before reading owner facts and advances the epoch once per committed change, with its race scenario registered in `AuthorityWriterRegistry` and added to `AuthorityFenceRemainingWriterDatabaseTests` (operation-gated). PR #42 review remediation (`2027-01-01`): `LocalRegistryCredentialCommand` (`Kordra.Api registry-credential apply`) now wires `PostgresAuthorityFence(installationId)` (`AuthorityFenceMode.Enforced`, verified in `AuthorityFenceTests`), and [backup-restore-runbook.md](../../../operations/backup-restore-runbook.md) distinguishes pre-restore permits present in the snapshot (`KD005 epoch_changed`) from post-snapshot permits absent from the restored database (`KD003 permit_mismatch`). The D6 `installation.restore` offline epoch-advance runbook step is accepted (`RunbookStepAccepted = true`). `AuthorityWriterRegistry.RequireEnforcedCoverage()` now passes offline (`AuthorityFenceTests`); runtime activation remains gated by 12.3e/f and approved PostgreSQL batches.
 
 T12.3e (2026-12-31): `ArchitectureTests.cs`, `OwnerFunctionPocArtifactTests.cs` and `InternalAdmissionListenerTests.cs` add `Kordra.ControlWorker` (`WorkerTransitionExecutor` calling `WorkflowAuthorityFunctionPort` on the worker root and `WorkflowAdmissionClient.CheckReadyAsync` mTLS readiness verification); no IAM schema or policy change.

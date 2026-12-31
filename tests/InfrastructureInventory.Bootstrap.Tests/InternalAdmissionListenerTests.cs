@@ -56,6 +56,11 @@ public sealed class InternalAdmissionListenerTests
         Assert.NotNull(parsed);
         Assert.Equal((Guid.Parse((string)body["requestId"]!), 1L, "admit", 0L),
             (parsed.RequestId, parsed.ExpectedVersion, parsed.TransitionKind, parsed.CustodyEpoch));
+        var maxValid = Body();
+        maxValid["expectedVersion"] = long.MaxValue - 1;
+        var parsedMax = InternalAdmissionWire.Parse(Bytes(maxValid));
+        Assert.NotNull(parsedMax);
+        Assert.Equal(long.MaxValue - 1, parsedMax.ExpectedVersion);
         var cases = new List<Action<JsonObject>>
         {
             b => b["serviceId"] = Guid.NewGuid().ToString("D"),
@@ -67,7 +72,9 @@ public sealed class InternalAdmissionListenerTests
             b => b["requestId"] = Guid.NewGuid().ToString("D").ToUpperInvariant(),
             b => b["tenantId"] = Guid.Empty.ToString("D"),
             b => b["stepId"] = Guid.NewGuid().ToString("N"),
+            b => b["expectedVersion"] = 0,
             b => b["expectedVersion"] = -1,
+            b => b["expectedVersion"] = long.MaxValue,
             b => b["expectedVersion"] = 1.5,
             b => b["expectedVersion"] = "1",
             b => b["custodyEpoch"] = -1,
