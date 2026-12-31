@@ -1,0 +1,109 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Kordra Durable Workflow v1 API (T12.3f)",
+    "version": "1.0.0",
+    "description": "Scope-safe HTTP API for Durable Workflow v1 (start, scoped metadata read, cancel, evidence-bound reconciliation, reauthorization). Requires explicit two-process activation passing WorkflowActivationGate and AuthorityWriterRegistry.RequireEnforcedCoverage()."
+  },
+  "paths": {
+    "/api/v1/environments/{environment}/workflows": {
+      "post": {
+        "operationId": "startWorkflow",
+        "summary": "Start a durable workflow from an approved immutable release revision",
+        "parameters": [
+          { "name": "environment", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128 } },
+          { "name": "X-Kordra-CSRF", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "202": { "description": "Durable workflow created or exact idempotent replay returned with strong ETag" },
+          "400": { "description": "Invalid request payload or framing" },
+          "401": { "description": "Session invalid or missing" },
+          "403": { "description": "Denied by CSRF, permission or resource policy" },
+          "409": { "description": "Idempotency key reused with conflicting business hash" },
+          "413": { "description": "Request body exceeded 16 KiB" },
+          "503": { "description": "Capacity exceeded, unavailable, or commit_unknown (opaque operationId only to admitted caller)" }
+        }
+      }
+    },
+    "/api/v1/workflows/{workflow}": {
+      "get": {
+        "operationId": "readWorkflow",
+        "summary": "Read scoped workflow metadata and bounded transition history (<= 50 entries, <= 256 KiB)",
+        "parameters": [
+          { "name": "workflow", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "beforeVersion", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Scoped workflow metadata (Cache-Control: no-store)" },
+          "400": { "description": "Invalid workflow ID or beforeVersion cursor" },
+          "401": { "description": "Session invalid" },
+          "403": { "description": "Denied by workflow.read policy" },
+          "404": { "description": "Workflow not found or outside caller scope" },
+          "503": { "description": "Unavailable" }
+        }
+      }
+    },
+    "/api/v1/workflows/{workflow}/cancel": {
+      "post": {
+        "operationId": "cancelWorkflow",
+        "summary": "Persist durable cancellation intent (does not claim undo of confirmed external effects)",
+        "parameters": [
+          { "name": "workflow", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "If-Match", "in": "header", "required": true, "schema": { "type": "string" } },
+          { "name": "X-Kordra-CSRF", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "202": { "description": "Durable cancellation intent recorded" },
+          "400": { "description": "Invalid payload or reasonCode" },
+          "401": { "description": "Session invalid" },
+          "403": { "description": "Denied" },
+          "404": { "description": "Not found" },
+          "409": { "description": "Conflicting cancellation request" },
+          "412": { "description": "Missing, weak or stale If-Match ETag" },
+          "503": { "description": "Unavailable or commit_unknown" }
+        }
+      }
+    },
+    "/api/v1/workflows/{workflow}/reconciliation-decisions": {
+      "post": {
+        "operationId": "reconcileWorkflow",
+        "summary": "Submit evidence-bound reconciliation decision (BindMatchingCommittedReceipt or ConfirmKnownRollback)",
+        "parameters": [
+          { "name": "workflow", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "X-Kordra-CSRF", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "202": { "description": "Durable evidence-verified reconciliation decision recorded" },
+          "400": { "description": "Invalid decision kind, version or evidence hash" },
+          "401": { "description": "Session invalid" },
+          "403": { "description": "Denied" },
+          "404": { "description": "Not found" },
+          "409": { "description": "Conflicting reconciliation decision" },
+          "503": { "description": "Unavailable or commit_unknown" }
+        }
+      }
+    },
+    "/api/v1/workflows/{workflow}/reauthorizations": {
+      "post": {
+        "operationId": "reauthorizeWorkflow",
+        "summary": "Issue next delegation generation for a BlockedAuthority workflow (original actor only)",
+        "parameters": [
+          { "name": "workflow", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "If-Match", "in": "header", "required": true, "schema": { "type": "string" } },
+          { "name": "X-Kordra-CSRF", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "202": { "description": "New delegation generation committed and authority epoch advanced" },
+          "400": { "description": "Invalid payload" },
+          "401": { "description": "Session invalid" },
+          "403": { "description": "Denied (must be original actor with workflow.start + release.read)" },
+          "404": { "description": "Not found" },
+          "409": { "description": "Conflicting reauthorization request" },
+          "412": { "description": "Missing, weak or stale If-Match ETag" },
+          "503": { "description": "Unavailable or commit_unknown" }
+        }
+      }
+    }
+  }
+}
