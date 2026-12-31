@@ -67,12 +67,14 @@ public sealed class AuthorityFenceTests
     {
         var gate = new FairAsyncReaderWriterAdmissionGate();
         Assert.Equal(AuthorityFenceMode.Inactive, new OfflineCredentialCoordinator(Guid.NewGuid(), null!, null!, null!, null!, gate, null!).FenceMode);
+        Assert.Equal(AuthorityFenceMode.Inactive, new OfflineRegistryCredentialCoordinator(Guid.NewGuid(), null!, null!, null!, null!, gate, null!).FenceMode);
         Assert.Equal(AuthorityFenceMode.Inactive, new OfflineApprovalPolicyCoordinator(Guid.NewGuid(), null!, null!, gate, null!).FenceMode);
         Assert.Equal(AuthorityFenceMode.Inactive, new ReleaseMutationTransaction(Guid.NewGuid(), null!, null!, null!, null!, null!, gate, null!).FenceMode);
         Assert.Equal(AuthorityFenceMode.Inactive,
             new ApprovalMutationTransaction(Guid.NewGuid(), null!, null!, null!, null!, null!, null!, null!, gate, null!).FenceMode);
         var fence = new PostgresAuthorityFence(Guid.NewGuid());
         Assert.Equal(AuthorityFenceMode.Enforced, new OfflineCredentialCoordinator(Guid.NewGuid(), null!, null!, null!, null!, gate, null!, null, fence).FenceMode);
+        Assert.Equal(AuthorityFenceMode.Enforced, new OfflineRegistryCredentialCoordinator(Guid.NewGuid(), null!, null!, null!, null!, gate, null!, null, fence).FenceMode);
         Assert.Equal(AuthorityFenceMode.Enforced, new OfflineApprovalPolicyCoordinator(Guid.NewGuid(), null!, null!, gate, null!, null, fence).FenceMode);
         Assert.Equal(AuthorityFenceMode.Enforced, new ReleaseMutationTransaction(Guid.NewGuid(), null!, null!, null!, null!, null!, gate, null!, fence).FenceMode);
         Assert.Equal(AuthorityFenceMode.Enforced,
@@ -80,29 +82,23 @@ public sealed class AuthorityFenceTests
     }
 
     [Fact]
-    public void RegistryCoverageMatchesTheRaceScenariosAndBlocksActivationWhileIncomplete()
+    public void RegistryCoverageMatchesTheRaceScenariosAndPassesEnforcedCoverageGuard()
     {
         AuthorityWriterRegistry.Validate();
         var covered = AuthorityWriterRegistry.Entries.Where(x => x.FenceRaceScenario is not null).ToArray();
         // Every declared scenario is proven by a race test class: 12.3c-1 the nine IAM writers, 12.3c-2 TEN/catalog/policy,
-        // 12.3c-3 the 12.3b IAM functions, offline credential/approval-policy and release writers; 12.3d-1 the offline service CLI.
+        // 12.3c-3 the 12.3b IAM functions, offline credential/registry-credential/approval-policy and release writers; 12.3d-1 the offline service CLI.
         var proven = AuthorityFenceIamWriterDatabaseTests.Scenarios.Concat(AuthorityFenceTenantCatalogWriterDatabaseTests.Scenarios)
             .Concat(AuthorityFenceRemainingWriterDatabaseTests.Scenarios).Concat(AuthorityFenceServiceCliDatabaseTests.Scenarios).ToArray();
         Assert.Equal(proven.Length, proven.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(proven.Order(StringComparer.Ordinal), covered.Select(x => x.FenceRaceScenario!).Distinct().Order(StringComparer.Ordinal));
+        Assert.Equal(AuthorityWriterRegistry.Entries.Count, covered.Length);
         Assert.All(covered, x => Assert.Equal(x.Id, x.FenceRaceScenario));
-        // D6: installation restore has no entry point; it keeps activation blocked until its runbook step is accepted.
+        // D6: installation restore runbook step was accepted by the owner on 2026-12-31.
         var restore = Assert.Single(AuthorityWriterRegistry.Operations);
-        Assert.Equal(("installation.restore", "docs/operations/backup-restore-runbook.md", false), (restore.Id, restore.Runbook, restore.RunbookStepAccepted));
-        // Every fenced writer has its race scenario. The artifact-registry credential writer stays registered without one until its
-        // inventory decision (PR37-SEC-REGISTRY-FENCE-001), so activation refuses, naming it and the restore step.
-        var registryCredentials = Assert.Single(AuthorityWriterRegistry.Entries, x => x.FenceRaceScenario is null);
-        Assert.Equal(("sec.registry-binding", typeof(OfflineRegistryCredentialCoordinator), nameof(OfflineRegistryCredentialCoordinator.ExecuteAsync), true),
-            (registryCredentials.Id, registryCredentials.Owner, registryCredentials.Method, registryCredentials.OfflineOnly));
-        var error = Assert.Throws<InvalidOperationException>(AuthorityWriterRegistry.RequireEnforcedCoverage);
-        var uncovered = AuthorityWriterRegistry.Entries.Where(x => x.FenceRaceScenario is null).Select(x => x.Id).Append(restore.Id).ToArray();
-        Assert.Equal(["sec.registry-binding", "installation.restore"], uncovered);
-        Assert.EndsWith(string.Join(", ", uncovered), error.Message);
+        Assert.Equal(("installation.restore", "docs/operations/backup-restore-runbook.md", true), (restore.Id, restore.Runbook, restore.RunbookStepAccepted));
+        // Every registered writer and operation is now covered; activation guard passes (runtime activation still awaits 12.3e/f).
+        AuthorityWriterRegistry.RequireEnforcedCoverage();
     }
 
     private sealed class NoContexts : IDbContextFactory<KordraIdentityDbContext>

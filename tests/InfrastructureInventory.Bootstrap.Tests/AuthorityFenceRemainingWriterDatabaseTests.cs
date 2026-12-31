@@ -46,7 +46,7 @@ public sealed class AuthorityFenceRemainingWriterDatabaseTests
 {
     /// <summary>Registry scenarios this class proves; the completeness test pins it to <see cref="AuthorityWriterRegistry"/>.</summary>
     internal static readonly string[] Scenarios = ["iam.service-manifest", "iam.delegation-revoke", "iam.delegation-reissue",
-        "sec.binding", "approval.policy", "release.mutate", "approval.mutate"];
+        "sec.binding", "sec.registry-binding", "approval.policy", "release.mutate", "approval.mutate"];
     private const string ManifestVariable = "KORDRA_FENCE_REMAINING_MANIFEST";
     private const string LocatorVariable = "KORDRA_FENCE_REMAINING_CONNECTION_STRING";
 
@@ -80,6 +80,11 @@ public sealed class AuthorityFenceRemainingWriterDatabaseTests
         Assert.NotNull(facts.Policy);
         var correlation = Guid.NewGuid();
         Assert.Equal(correlation, ApprovalRequest(facts.Environment, correlation, Guid.NewGuid()).CorrelationId);
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        var registryBinding = new RegistryCredentialManifest(1, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            "team/frontend", "artifact.registry.read.v1", "artifact.register", "create", null, 0,
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), now.AddMinutes(-1), now.AddMinutes(5));
+        Assert.NotNull(RegistryCredentialManifest.Parse(registryBinding.CanonicalBytes()));
     }
 
     [AuthorityFenceRemainingDatabaseFact]
@@ -215,6 +220,20 @@ public sealed class AuthorityFenceRemainingWriterDatabaseTests
         var beforeCredentialReplay = await race.EpochAsync();
         Assert.True(Outcome("success", (await credentials.ExecuteAsync(lease, binding.CanonicalBytes(), binding.Hash(), ct)).Status));
         Assert.Equal(beforeCredentialReplay, await race.EpochAsync());
+
+        // Offline artifact-registry credential binding (PR37-SEC-REGISTRY-FENCE-001), then its exact command replay before root begins.
+        var registryCredentials = OfflineRegistryCredentialCoordinator.CreateDisposableTestCoordinator(installation, identity,
+            new TenantOrganizationAuthority(tenants), new CurrentProjectIdentityReader(projects), auditLookup, gate, clock, null,
+            profile.OwnerBinding, fence);
+        Assert.Equal(AuthorityFenceMode.Enforced, registryCredentials.FenceMode);
+        var registryBinding = new RegistryCredentialManifest(1, Guid.NewGuid(), installation, tenant.TenantId, project.Resource.Id, Guid.NewGuid(),
+            "team/frontend", "artifact.registry.read.v1", "artifact.register", "create", null, 0,
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), now.AddMinutes(-1), now.AddMinutes(5));
+        await race.RaceAsync("sec.registry-binding", true, async () =>
+            Outcome("success", (await registryCredentials.ExecuteAsync(lease, registryBinding.CanonicalBytes(), registryBinding.Hash(), ct)).Status));
+        var beforeRegistryCredentialReplay = await race.EpochAsync();
+        Assert.True(Outcome("success", (await registryCredentials.ExecuteAsync(lease, registryBinding.CanonicalBytes(), registryBinding.Hash(), ct)).Status));
+        Assert.Equal(beforeRegistryCredentialReplay, await race.EpochAsync());
 
         // Offline approval-policy publication bound to the environment, then its exact replay, which reads its receipt under
         // the fence and commits nothing.

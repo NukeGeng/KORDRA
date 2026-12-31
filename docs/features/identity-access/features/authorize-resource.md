@@ -720,3 +720,7 @@ Inactive by default: no runtime composition builds the listener or the root, and
 Evidence:
 - offline `InternalAdmissionListenerTests`: the certificate matrix, the wire, the listener over loopback mutual TLS, overload and deadline, and the private file loaders;
 - operation-gated `InternalAdmissionDatabaseTests`: end-to-end through the worker client after an admitted start (pending an owner-approved batch).
+
+## T12.3c blocker closure (`sec.registry-binding` & D6 restore) — 2026-12-31
+
+Per owner decision (`2026-12-31`), `OfflineRegistryCredentialCoordinator` (`sec.registry-binding`) now locks `IAuthorityFence` (default `Inactive`) before reading owner facts and advances the epoch once per committed change, with its race scenario registered in `AuthorityWriterRegistry` and added to `AuthorityFenceRemainingWriterDatabaseTests` (operation-gated). The D6 `installation.restore` offline epoch-advance runbook step in [backup-restore-runbook.md](../../../operations/backup-restore-runbook.md) is accepted (`RunbookStepAccepted = true`). `AuthorityWriterRegistry.RequireEnforcedCoverage()` now passes offline (`AuthorityFenceTests`); runtime activation remains gated by 12.3e/f and approved PostgreSQL batches.
