@@ -123,10 +123,13 @@ public sealed class InternalAdmissionDatabaseTests
             Assert.Equal(("denied", "service_not_admitted"), (unbound.Status, unbound.ReasonCode));
             Assert.Equal(1L, await Scalar<long>(setup, $"SELECT count(*) FROM iam_workflow.permits WHERE instance_id = '{specification.InstanceId}'", ct));
 
-            // Once the registry window has passed, the still-valid certificate is refused: the pin is re-checked under the fence.
+            // Once the registry window has passed, both an exact replay and a fresh request with the still-valid
+            // certificate are refused: the pin is re-checked under the fence before replay lookup.
             for (var poll = 0; poll < 80 && !await Scalar<bool>(setup, "SELECT clock_timestamp() >= max(not_after) FROM iam_workflow.service_pins " +
                      $"WHERE service_id = '{pki.ServiceId}'", ct); poll++)
                 await Task.Delay(500, ct);
+            var expiredReplay = await client.AdmitAsync(call, ct);
+            Assert.Equal(("denied", "pin_not_current"), (expiredReplay.Status, expiredReplay.ReasonCode));
             var expired = await client.AdmitAsync(call with { RequestId = Guid.NewGuid(), OperationId = Guid.NewGuid() }, ct);
             Assert.Equal(("denied", "pin_not_current"), (expired.Status, expired.ReasonCode));
 
