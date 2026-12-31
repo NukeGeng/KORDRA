@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -5,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Kordra.Api;
 using Kordra.BuildingBlocks.Security;
+using Kordra.Modules.IdentityAccess.Authentication;
 using Kordra.Modules.IdentityAccess.Contracts;
 using Kordra.Modules.IdentityAccess.Infrastructure;
 using Kordra.Modules.WorkflowOrchestration.Domain;
@@ -125,6 +127,52 @@ public sealed class ServiceManifestCommandTests
         Assert.Equal("invalid", (await other.ApplyAsync(lease, json, hash)).Status);
         Assert.Null(await other.InspectAsync(lease, json));
         Assert.Throws<InvalidOperationException>(() => coordinator.ApplyAsync(new ReleasedLease(), json, hash).GetAwaiter().GetResult());
+    }
+
+    [Fact]
+    public async Task ServiceInspectRunsWithoutDatabaseOrClockAccess()
+    {
+        var tempRoot = OperatingSystem.IsMacOS() ? "/private/tmp" : Path.GetTempPath();
+        var dir = Path.Combine(tempRoot, "kordra-service-inspect-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        try
+        {
+            var manifestPath = Path.Combine(dir, "manifest.json");
+            var locatorPath = Path.Combine(dir, "admin.locator");
+            var denylistPath = Path.Combine(dir, "denylist.json");
+            File.WriteAllBytes(manifestPath, Bytes(Bootstrap()));
+            File.WriteAllText(locatorPath, "Host=127.0.0.1;Port=5432;Database=kordra;Username=kordra_admin;Password=offline-inspect-unused", Encoding.UTF8);
+            File.WriteAllBytes(denylistPath, "[\"SyntheticDeniedPassword\"]"u8.ToArray());
+            if (!OperatingSystem.IsWindows())
+            {
+                var fileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                File.SetUnixFileMode(manifestPath, fileMode);
+                File.SetUnixFileMode(locatorPath, fileMode);
+                File.SetUnixFileMode(denylistPath, fileMode);
+            }
+            var policy = LocalPasswordPolicy.Load(denylistPath, "synthetic-v1", "synthetic test",
+                Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(denylistPath))));
+            using var key = RSA.Create(2048);
+            var req = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+            var create = typeof(LocalPilotHostOptions).GetMethod("CreateForTests", BindingFlags.NonPublic | BindingFlags.Static)!;
+            using var options = (LocalPilotHostOptions)create.Invoke(null, [
+                "Host=127.0.0.1;Port=5432;Database=kordra;Username=kordra_app;Password=unreachable-offline-inspect",
+                cert,
+                new LocalAuthenticationConfiguration(Installation, Guid.NewGuid()),
+                policy,
+                Path.Combine(dir, "process.lock")
+            ])!;
+
+            // Must succeed without opening PostgreSQL or initializing the offline DB clock.
+            Assert.Equal(0, await LocalServiceCommand.RunAsync(["inspect", manifestPath, locatorPath], options));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
     }
 
     private sealed class FixedClock : IAuthorityClock { public DateTimeOffset GetTrustedUtcNow() => Now; }

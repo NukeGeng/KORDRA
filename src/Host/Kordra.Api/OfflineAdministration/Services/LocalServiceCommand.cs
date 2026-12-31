@@ -36,6 +36,14 @@ public static class LocalServiceCommand
         var manifest = ServiceManifestDocument.Parse(json);
         if (manifest is null || manifest.InstallationId != options.Authentication.InstallationId) return 2;
         var identity = new PooledDbContextFactory<KordraIdentityDbContext>(IdentityAccessDbContextFactory.CreateOfflineMigrationOptions(locator));
+        if (args[0] == "inspect")
+        {
+            var inspectCoordinator = new OfflineServiceCoordinator(options.Authentication.InstallationId, identity, null!,
+                new FairAsyncReaderWriterAdmissionGate(), null!);
+            var impact = await inspectCoordinator.InspectAsync(custody, json);
+            if (impact is null) return 2;
+            Console.WriteLine(JsonSerializer.Serialize(impact)); return 0;
+        }
         var lookups = new AuditAppendStore(new PooledDbContextFactory<AuditDbContext>(AuditDbContextFactory.CreateOfflineMigrationOptions(locator)));
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<IIdentityAuditTransactionFactory, IdentityAccessAuditTransactionAdapter>();
@@ -45,12 +53,6 @@ public static class LocalServiceCommand
         await authentication.InitializeOfflineClockAsync(custody);
         var coordinator = new OfflineServiceCoordinator(options.Authentication.InstallationId, identity, lookups,
             provider.GetRequiredService<FairAsyncReaderWriterAdmissionGate>(), authentication);
-        if (args[0] == "inspect")
-        {
-            var impact = await coordinator.InspectAsync(custody, json);
-            if (impact is null) return 2;
-            Console.WriteLine(JsonSerializer.Serialize(impact)); return 0;
-        }
         var result = await coordinator.ApplyAsync(custody, json, args[3]);
         Console.WriteLine(JsonSerializer.Serialize(result));
         return result.Status == "success" ? 0 : result.Status is "invalid" or "denied" or "conflict" ? 2 : 1;

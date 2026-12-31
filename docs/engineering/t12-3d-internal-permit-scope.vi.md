@@ -2,7 +2,7 @@
 id: ENG-T12-3D-INTERNAL-PERMIT-SCOPE
 status: accepted
 owner: NukeGeng
-last_reviewed: 2026-11-27
+last_reviewed: 2026-12-31
 ---
 
 # T12.3d — listener mTLS nội bộ, RPC cấp permit và CLI `service`: phạm vi và thiết kế chi tiết
@@ -142,3 +142,4 @@ Accepted chỉ cho thiết kế slice 12.3d (hai PR 12.3d-1 và 12.3d-2). Không
 - Host: port và `WorkflowPermitIssuer` mang pin (pin sai định dạng là `request_invalid` trước fence). CLI `service inspect|apply|spki` (`OfflineServiceCoordinator`, qua `IamServiceManifestWriter` của IAM nên Host không tự dựng function port): writer gate → root IAM → hàm IAM khóa fence và tăng epoch → thời gian tin cậy → AUD intent `iam.service-manifest` + clock floor cùng root → commit; replay trả từ receipt. Registry thêm `iam.service-cli` kèm kịch bản race.
 - Test offline: `OwnerFunctionV3ArtifactTests` (manifest, grant matrix, pin kiểm sau fence), `ServiceManifestCommandTests` (parse chặt, hash canonical, công cụ pin không đọc private key, từ chối trước khi chạm DB), `AuthorityFenceTests` (completeness gồm `iam.service-cli`). PostgreSQL trên các batch được duyệt (`73d85a2`; database và role run-id đã xoá và kiểm độc lập): `AuthorityFenceServiceCliDatabaseTests` **pass**; các test chạy lại trên v3 cũng **pass** (`AuthorityFenceIamWriterDatabaseTests`, `AuthorityFenceTenantCatalogWriterDatabaseTests`, `AuthorityFenceRemainingWriterDatabaseTests`, `WorkflowAuthorityStartDatabaseTests`, `WorkflowAuthorityWorkerDatabaseTests`). Bộ packet được duyệt đầu tiên dừng ở bước tạo role, trước khi chạy test: runner riêng vẫn đòi đúng 5 role run-id trong khi 12.3d thêm role thứ 6 (D7). Cleanup đã kiểm, product không đổi; packet sinh lại chỉ sửa phép kiểm đó và được duyệt lại.
 - Gate AMR đầy đủ trên `73d85a2` (base `main` `75f5cf1`): `local_status: passed`, 2.505 pass / 0 fail / 34 skip có gate như dự kiến (33 trước đó + race test CLI service).
+- Sửa sau review vòng 1 của PR #39 (Codex P2 trên `LocalServiceCommand.cs:45`, `2026-12-31`): nhánh `service inspect` không còn khởi tạo `LocalAuthenticationService` / gọi `InitializeOfflineClockAsync` chạm DB clock trước `InspectAsync`; chỉ `service apply` khởi tạo clock DB. Bổ sung unit test hồi quy offline `ServiceInspectRunsWithoutDatabaseOrClockAccess` trong `ServiceManifestCommandTests`.
