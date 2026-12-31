@@ -153,6 +153,16 @@ class ClientsBoundary(unittest.TestCase):
         scanned = {p.relative_to(self.root).as_posix() for p in doccheck.markdown_files(self.root)}
         self.assertIn('clients/unowned.md', scanned)
 
+    def test_local_claude_worktree_directory_is_excluded_from_product_docs_and_tree_identity(self):
+        nested = self.root / '.claude/worktrees/review-copy'
+        nested.mkdir(parents=True)
+        (nested / 'README.md').write_text('Nested agent worktree copy\n')
+        scanned = {p.relative_to(self.root).as_posix() for p in doccheck.markdown_files(self.root)}
+        self.assertNotIn('.claude/worktrees/review-copy/README.md', scanned)
+        before = amr.tree_identity(self.root)
+        (nested / 'extra.md').write_text('More local agent scratch\n')
+        self.assertEqual(before, amr.tree_identity(self.root))
+
     def test_pin_changes_require_owning_feature_document_update(self):
         feature = 'docs/engineering/ai-orchestration/features/clients-repository.md'
         for path in ('.gitmodules', 'clients'):

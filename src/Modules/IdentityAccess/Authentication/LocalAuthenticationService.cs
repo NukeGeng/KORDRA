@@ -80,15 +80,16 @@ public sealed partial class LocalAuthenticationService : Kordra.Modules.Identity
     {
         await using var lease = await _admission.AcquireWriteAsync(cancellationToken);
         await using var db = await _contexts.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // 12.3c (D1): fence before any authorization fact read on this root (including the persisted clock floor);
+        // trusted time is adopted and read only after the fence wait.
+        var fence = await AcquireFenceAsync(db, transaction, cancellationToken);
         var persistedFloor = await db.AuthorityClockFloors.AsNoTracking().SingleOrDefaultAsync(x => x.InstallationId == _configuration.InstallationId, cancellationToken);
         if (persistedFloor is not null)
         {
             try { _clock.AdoptPersistedFloor(persistedFloor.AdmittedUtc); }
             catch { _admission.Close(); throw; }
         }
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        // 12.3c (D1): fence before any authorization fact read on this root; trusted time is read only after the fence wait.
-        var fence = await AcquireFenceAsync(db, transaction, cancellationToken);
         var now = GetTrustedUtcNow();
         var intent = CreateIntent(
             AuditIntentStage.Mutation,
@@ -741,19 +742,23 @@ public sealed partial class LocalAuthenticationService : Kordra.Modules.Identity
                 return new LocalCommandResult(LocalAuthenticationStatus.InvalidRequest);
             }
 
+            var disabledChanged = false;
             if (user.AccountStatus != "disabled")
             {
                 user.AccountStatus = "disabled";
                 user.SecurityStamp = Guid.NewGuid().ToString("N");
                 user.ConcurrencyStamp = Guid.NewGuid().ToString("N");
                 user.Revision++;
+                disabledChanged = true;
             }
 
-            await RevokePrincipalSessionsAsync(db, principalId, now, "offline-disable", requestDeadline.Token);
+            var revokedSessions = await RevokePrincipalSessionsAsync(db, principalId, now, "offline-disable", requestDeadline.Token);
             var intent = CreateIntent(AuditIntentStage.Mutation, principalId, "principal", principalId,
                 "iam.disable-user", "offline-disable", user.Revision, now);
+            // 12.3c (D2): advance the authority epoch only when the principal or at least one active session changed state.
             var outcome = await CommitWithAuditAsync(db, transaction, intent,
-                token => db.SaveChangesAsync(token), requestDeadline.Token, fence: fence, advanceReason: "iam.disable");
+                token => db.SaveChangesAsync(token), requestDeadline.Token, fence: fence,
+                advanceReason: disabledChanged || revokedSessions > 0 ? "iam.disable" : null);
             return outcome.Status == AuditAppendStatus.Durable
                 ? new LocalCommandResult(LocalAuthenticationStatus.Success, principalId, intent.CorrelationId)
                 : new LocalCommandResult(LocalAuthenticationStatus.AuthorityUnavailable);
@@ -925,19 +930,17 @@ public sealed partial class LocalAuthenticationService : Kordra.Modules.Identity
             : new LocalCommandResult(LocalAuthenticationStatus.Conflict);
     }
 
-    private static async Task RevokePrincipalSessionsAsync(
+    private static Task<int> RevokePrincipalSessionsAsync(
         KordraIdentityDbContext db,
         Guid principalId,
         DateTimeOffset now,
         string reason,
-        CancellationToken cancellationToken)
-    {
-        await db.Sessions.Where(session => session.PrincipalId == principalId && !session.IsRevoked)
+        CancellationToken cancellationToken) =>
+        db.Sessions.Where(session => session.PrincipalId == principalId && !session.IsRevoked)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(session => session.IsRevoked, true)
                 .SetProperty(session => session.RevokedAtUtc, now)
                 .SetProperty(session => session.RevocationReason, reason), cancellationToken);
-    }
 
     private async Task<AuditAppendOutcome> CommitWithAuditAsync(
         KordraIdentityDbContext db,

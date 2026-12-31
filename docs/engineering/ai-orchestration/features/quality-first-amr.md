@@ -2,7 +2,7 @@
 id: FEAT-AMR-001
 status: implemented
 owner: engineering-maintainers
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-25
 module_id: ENG-TOOLING
 feature_id: FEAT-AMR-001
 phase: developer-tooling
@@ -164,3 +164,7 @@ The expanded T08 serial PostgreSQL/HTTPS/native fixture suite uses a bounded 300
 ## Bounded product-test timeout — 2026-10-30
 
 T12.0's real serial crash/retry fixtures exposed the canonical product-test stage's fixed 300-second ceiling. `gates --product-test-timeout <seconds>` now permits an explicit integer 1..1800; the default stays 300, all other command limits stay 90, and timeout remains a failed gate. The receipt records the chosen bound as additive metadata; existing schemaVersion 1 receipts/checkpoints remain readable. No model routing, review trigger, human approval or gate-reuse rule changed. Regression cases verify a suite exceeding the default can finish under an explicit bounded budget, invalid/unbounded values execute nothing, and expiry still fails. Fourteen gate tests passed locally.
+
+## Local `.claude` worktree boundary — 2026-12-25
+
+`doccheck.py` (`LOCAL_DIRECTORIES`) and `amr.py` (`EXCLUDED_PARTS`) now exclude `.claude` alongside `.git` and `.amr-local`, and `.gitignore` ignores `.claude/`. This prevents nested agent worktrees under `.claude/worktrees/` from polluting canonical doc checks or AMR tree identity while keeping unregistered submodule boundaries enforced. Verified via `test_submodule_boundary.py` and `doccheck.py --strict-sources`.

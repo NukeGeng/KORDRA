@@ -9,7 +9,7 @@ STATUSES={'proposed','accepted','implemented','verified','deprecated','supersede
 REQUIRED_FEATURE_SECTIONS=['## User story / outcome','## Pre-conditions','## Main flow','## Authorization / tenant-scope review','## Negative & recovery scenarios','## Acceptance criteria','## Source & test traceability']
 FEATURE_ROOTS=('docs/features/', 'docs/engineering/ai-orchestration/')
 LINK=re.compile(r'(?<!!)\[[^]]*\]\(([^)]+)\)')
-LOCAL_DIRECTORIES={'.git','.temp','.amr-local'}
+LOCAL_DIRECTORIES={'.git','.temp','.amr-local','.claude'}
 
 
 def markdown_files(root):

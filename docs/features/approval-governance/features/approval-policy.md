@@ -2,7 +2,7 @@
 id: FEAT-APR-002
 status: implemented
 owner: NukeGeng
-last_reviewed: 2026-10-27
+last_reviewed: 2026-12-25
 module_id: MOD-APR
 feature_id: FEAT-APR-002
 phase: MVP
@@ -140,3 +140,5 @@ Accepted ADR-0021/0022 covers the inactive Host composition dependency on existi
 ADR-0025 adds an explicit test-only disposable database profile for approval policy manifest tests. Existing runtime and default target selection remain unchanged. Live qualification on the integrated T12.2 tree remains pending.
 
 T12.3c-3 (2026-11-18): `OfflineApprovalPolicyCoordinator` accepts an optional `IAuthorityFence` (default `Inactive`, no behavior change). With the enforced fence its root locks the installation fence right after it begins, before the command, tenant, project and environment reads, and every committed publication advances the epoch once. An exact replay reads its receipt under the fence and commits nothing.
+
+Dependency patch sync (2026-12-25): aligned EF Core package pins and lockfiles from `10.0.11` to `10.0.16` to remediate `NU1902`/`NU1903` Identity advisories across the solution; no approval-policy behavior or schema change.

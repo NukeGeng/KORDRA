@@ -140,15 +140,20 @@ public sealed class ServiceManifestCommandTests
         try
         {
             var manifestPath = Path.Combine(dir, "manifest.json");
+            var mismatchedManifestPath = Path.Combine(dir, "manifest-mismatch.json");
             var locatorPath = Path.Combine(dir, "admin.locator");
             var denylistPath = Path.Combine(dir, "denylist.json");
-            File.WriteAllBytes(manifestPath, Bytes(Bootstrap()));
+            var adminManifest = Bootstrap();
+            adminManifest["expectedRole"] = "kordra_admin";
+            File.WriteAllBytes(manifestPath, Bytes(adminManifest));
+            File.WriteAllBytes(mismatchedManifestPath, Bytes(Bootstrap()));
             File.WriteAllText(locatorPath, "Host=127.0.0.1;Port=5432;Database=kordra;Username=kordra_admin;Password=offline-inspect-unused", Encoding.UTF8);
             File.WriteAllBytes(denylistPath, "[\"SyntheticDeniedPassword\"]"u8.ToArray());
             if (!OperatingSystem.IsWindows())
             {
                 var fileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
                 File.SetUnixFileMode(manifestPath, fileMode);
+                File.SetUnixFileMode(mismatchedManifestPath, fileMode);
                 File.SetUnixFileMode(locatorPath, fileMode);
                 File.SetUnixFileMode(denylistPath, fileMode);
             }
@@ -168,6 +173,8 @@ public sealed class ServiceManifestCommandTests
 
             // Must succeed without opening PostgreSQL or initializing the offline DB clock.
             Assert.Equal(0, await LocalServiceCommand.RunAsync(["inspect", manifestPath, locatorPath], options));
+            // Role mismatch still refuses offline with exit code 2 without opening PostgreSQL.
+            Assert.Equal(2, await LocalServiceCommand.RunAsync(["inspect", mismatchedManifestPath, locatorPath], options));
         }
         finally
         {
