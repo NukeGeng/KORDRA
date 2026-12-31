@@ -7,10 +7,11 @@ last_reviewed: 2026-12-25
 
 # Tổng mục lục tài liệu
 
-**Start here:** [Scope](../GOAL.md) · [Rules](../AGENTS.md) · [Workflow](../WORKFLOW.md).
+**Start here:** [Hướng dẫn tổng quan & sử dụng (User Guide)](user-guide.md) · [Scope](../GOAL.md) · [Rules](../AGENTS.md) · [Workflow](../WORKFLOW.md).
 
 | Cần tìm | Tài liệu chuẩn |
 |---|---|
+| **Hướng dẫn sử dụng & nắm lại dự án từ A–Z** | **[`user-guide.md`](user-guide.md)** |
 | Tầm nhìn / phạm vi | [`GOAL.md`](../GOAL.md), [`product/scope.md`](product/scope.md) |
 | Operator Workstation (10 groups) | [`product/operator-workstation.md`](product/operator-workstation.md) |
 | Private Mac pilot (P0–P4) | [`product/operator-pilot-plan.md`](product/operator-pilot-plan.md) |
