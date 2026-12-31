@@ -98,8 +98,12 @@ public sealed class WorkflowPermitAdmissionTransaction : IWorkflowPermitAdmissio
                 if (issuance.Permit is not { } permit) return Refusal(issuance.DenyReason);
                 if (permit.Duplicate)
                 {
-                    // Exact replay: nothing new commits; answer only when the original issue is durably audited.
+                    // Exact replay: issue_permit already verified the active service, current certificate pin, and
+                    // generation under the fence (and capped expires_at by the pin window). Nothing new commits;
+                    // refuse already-expired permits and answer only when the original issue is durably audited.
+                    var replayNow = clock.GetTrustedUtcNow();
                     await root.RollbackAsync(ct);
+                    if (permit.ExpiresAtUtc <= replayNow) return WorkflowPermitAdmissionResult.Denied("authority_expired");
                     return (await audits.LookupAsync(permit.PermitId, ct)).Status == AuditLookupStatus.Found
                         ? WorkflowPermitAdmissionResult.Issued(permit) : WorkflowPermitAdmissionResult.Unavailable();
                 }

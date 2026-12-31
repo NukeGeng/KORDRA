@@ -65,10 +65,10 @@ public sealed class ControlWorkerLifecycleTests
                 databaseConnectionStringFile = dbPath,
                 lockFilePath = lockPath,
                 storageHealthFile = storagePath,
-                expectedIamSqlSha256 = new string('a', 64),
-                expectedWflSqlSha256 = new string('b', 64),
-                expectedAudSqlSha256 = new string('c', 64),
-                expectedMsgReservationSha256 = OwnedMessagingReservationSchema.Sha256,
+                expectedIamSqlSha256 = CompiledOwnerSqlPins.IamWorkflowAuthorityV3Sha256,
+                expectedWflSqlSha256 = CompiledOwnerSqlPins.WflOwnerFunctionsV2Sha256,
+                expectedAudSqlSha256 = CompiledOwnerSqlPins.AudBoundAppendV1Sha256,
+                expectedMsgReservationSha256 = CompiledOwnerSqlPins.MsgReservationSchemaSha256,
                 maxActiveInstances = 100,
                 consumerConcurrency = 1,
                 maxQueuedReceives = 16,
@@ -86,6 +86,13 @@ public sealed class ControlWorkerLifecycleTests
             cred.ClientCertificate.Dispose();
             Assert.NotNull(manifest.TryLoadStorageHealth());
 
+            // Mismatch in ANY of the four owner SQL hashes fails closed before accepting the manifest.
+            var wrongHash = new string('0', 64);
+            Assert.Throws<InvalidOperationException>(() => (manifest with { ExpectedIamSqlSha256 = wrongHash }).LoadVerifiedCredential());
+            Assert.Throws<InvalidOperationException>(() => (manifest with { ExpectedWflSqlSha256 = wrongHash }).LoadVerifiedCredential());
+            Assert.Throws<InvalidOperationException>(() => (manifest with { ExpectedAudSqlSha256 = wrongHash }).LoadVerifiedCredential());
+            Assert.Throws<InvalidOperationException>(() => (manifest with { ExpectedMsgReservationSha256 = wrongHash }).LoadVerifiedCredential());
+
             // Rejects group-readable private manifest.
             if (!OperatingSystem.IsWindows())
             {
@@ -100,7 +107,67 @@ public sealed class ControlWorkerLifecycleTests
     }
 
     [Fact]
-    public void CustodyLockAllowsExactlyOneActiveHolderPerInstallation()
+    public void CompiledOwnerSqlPinsMatchRepositorySqlArtifacts()
+    {
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        Assert.Equal(
+            CompiledOwnerSqlPins.IamWorkflowAuthorityV3Sha256,
+            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(repoRoot, "src/Modules/IdentityAccess/Infrastructure/Migrations/iam-workflow-authority-v3.sql")))));
+        Assert.Equal(
+            CompiledOwnerSqlPins.WflOwnerFunctionsV2Sha256,
+            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(repoRoot, "src/Modules/WorkflowOrchestration/Infrastructure/Migrations/wfl-owner-functions-v2.sql")))));
+        Assert.Equal(
+            CompiledOwnerSqlPins.AudBoundAppendV1Sha256,
+            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(repoRoot, "src/Modules/AuditCompliance/Infrastructure/Migrations/aud-bound-append-v1.sql")))));
+    }
+
+    [Fact]
+    public async Task ProgramRunExitsThreeWhenPersistedUnknownMarkerExists()
+    {
+        var dir = CreatePrivateTempDir();
+        try
+        {
+            var credPath = Path.Combine(dir, "worker-credential.json");
+            var dbPath = Path.Combine(dir, "worker-db.locator");
+            var lockPath = Path.Combine(dir, "worker.lock");
+            var storagePath = Path.Combine(dir, "storage-health.json");
+            var manifestPath = Path.Combine(dir, "worker-manifest.json");
+
+            WritePrivateFile(credPath, BuildTestWorkerCredentialJson(Installation));
+            WritePrivateFile(dbPath, "Host=127.0.0.1;Port=5432;Database=kordra;Username=kordra_worker_runtime");
+            WritePrivateFile(manifestPath, JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                installationId = Installation.ToString("D"),
+                workerCredentialFile = credPath,
+                databaseConnectionStringFile = dbPath,
+                lockFilePath = lockPath,
+                storageHealthFile = storagePath,
+                expectedIamSqlSha256 = CompiledOwnerSqlPins.IamWorkflowAuthorityV3Sha256,
+                expectedWflSqlSha256 = CompiledOwnerSqlPins.WflOwnerFunctionsV2Sha256,
+                expectedAudSqlSha256 = CompiledOwnerSqlPins.AudBoundAppendV1Sha256,
+                expectedMsgReservationSha256 = CompiledOwnerSqlPins.MsgReservationSchemaSha256,
+                maxActiveInstances = 100,
+                consumerConcurrency = 1,
+                maxQueuedReceives = 16,
+                drainTimeoutSeconds = 10,
+                allowLoopbackDatabase = true
+            }));
+
+            Assert.Equal(0, await Program.Main(["--check-manifest", manifestPath]));
+
+            // Persist an unresolved Unknown marker as if a previous boot crashed after an Unknown commit.
+            WorkerUnknownCustodyStore.Persist(lockPath + ".unknown", Installation, Guid.NewGuid(), Guid.NewGuid(), 1, Now);
+            Assert.Equal(3, await Program.Main(["--run", manifestPath, "--enable-pilot-worker"]));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void CustodyLockAllowsExactlyOneActiveHolderPerInstallationAndRequiresPrivateParentDirectory()
     {
         var dir = CreatePrivateTempDir();
         try
@@ -111,8 +178,25 @@ public sealed class ControlWorkerLifecycleTests
                 Assert.True(first.IsHeld);
                 Assert.Throws<InvalidOperationException>(() => WorkerCustodyLock.Acquire(lockPath));
             }
-            using var second = WorkerCustodyLock.Acquire(lockPath);
-            Assert.True(second.IsHeld);
+            using (var second = WorkerCustodyLock.Acquire(lockPath))
+            {
+                Assert.True(second.IsHeld);
+            }
+
+            if (!OperatingSystem.IsWindows())
+            {
+                // Shared/group-accessible parent directory must be refused to prevent unlink/rename split-brain.
+                File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                    UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute);
+                try
+                {
+                    Assert.Throws<InvalidOperationException>(() => WorkerCustodyLock.Acquire(lockPath));
+                }
+                finally
+                {
+                    File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
+            }
         }
         finally
         {
@@ -121,17 +205,39 @@ public sealed class ControlWorkerLifecycleTests
     }
 
     [Fact]
-    public void ReadinessGateFailsClosedOnAnyMissingCondition()
+    public async Task ReadinessGateFailsClosedAndKeepsExistingInstanceTransitionsAvailableAtActiveCap()
     {
         var healthy = new WorkerReadinessSnapshot(true, false, false, true, true, StorageAdmissionStatus.Healthy, 10, 100);
         Assert.True(WorkerReadinessGate.Evaluate(healthy).Ready);
+        Assert.True(WorkerReadinessGate.Evaluate(healthy, newInstanceAdmission: true).Ready);
         Assert.Contains("lock_not_held", WorkerReadinessGate.Evaluate(healthy with { LockHeld = false }).Reasons);
         Assert.Contains("worker_draining", WorkerReadinessGate.Evaluate(healthy with { IsDraining = true }).Reasons);
         Assert.Contains("unresolved_unknown_custody", WorkerReadinessGate.Evaluate(healthy with { HasUnresolvedUnknown = true }).Reasons);
         Assert.Contains("clock_regression", WorkerReadinessGate.Evaluate(healthy with { ClockWithinTolerance = false }).Reasons);
         Assert.Contains("storage_stale", WorkerReadinessGate.Evaluate(healthy with { StorageStatus = StorageAdmissionStatus.Stale }).Reasons);
-        Assert.Contains("active_instance_cap_reached", WorkerReadinessGate.Evaluate(healthy with { ActiveInstances = 100 }).Reasons);
         Assert.Contains("issuer_unavailable", WorkerReadinessGate.Evaluate(healthy with { IssuerReady = false }).Reasons);
+
+        // At MaxActiveInstances: new-instance admission is rejected, while existing-instance work remains ready to free capacity.
+        var atCap = healthy with { ActiveInstances = 100 };
+        Assert.True(WorkerReadinessGate.Evaluate(atCap, newInstanceAdmission: false).Ready);
+        var capReport = WorkerReadinessGate.Evaluate(atCap, newInstanceAdmission: true);
+        Assert.False(capReport.Ready);
+        Assert.Contains("active_instance_cap_reached", capReport.Reasons);
+
+        var custody = new WorkerCustodyCoordinator(Installation, Guid.NewGuid(), custodyEpoch: 1);
+        var admission = new StubAdmission { Ready = true, Next = new("issued", Guid.NewGuid(), 1, 5, Now.AddSeconds(2), null) };
+        var root = new StubRoot();
+        var executor = new WorkerTransitionExecutor(custody, admission, root,
+            (isNew, _) => Task.FromResult(WorkerReadinessGate.Evaluate(atCap, isNew)), () => Now);
+
+        var blockedStart = await executor.ExecuteAsync(WorkItem("admit"));
+        Assert.Equal(WorkerTransitionStatus.NotReady, blockedStart.Status);
+        Assert.Contains("active_instance_cap_reached", blockedStart.ReasonCode);
+        Assert.Equal(0, root.Calls);
+
+        var allowedCheckpoint = await executor.ExecuteAsync(WorkItem("checkpoint"));
+        Assert.Equal(WorkerTransitionStatus.Committed, allowedCheckpoint.Status);
+        Assert.Equal(1, root.Calls);
 
         Assert.True(WorkerReadinessGate.IsClockWithinTolerance(Now.AddMilliseconds(900), Now));
         Assert.False(WorkerReadinessGate.IsClockWithinTolerance(Now.AddMilliseconds(1500), Now));
@@ -144,7 +250,7 @@ public sealed class ControlWorkerLifecycleTests
         var admission = new StubAdmission { Next = WorkflowAdmissionResponse.Unavailable, Ready = false };
         var root = new StubRoot();
         var executor = new WorkerTransitionExecutor(custody, admission, root,
-            _ => Task.FromResult(new WorkerReadinessReport(true, [])), () => Now);
+            (_, _) => Task.FromResult(new WorkerReadinessReport(true, [])), () => Now);
 
         var result = await executor.ExecuteAsync(WorkItem());
         Assert.Equal(WorkerTransitionStatus.IssuerUnavailable, result.Status);
@@ -165,43 +271,75 @@ public sealed class ControlWorkerLifecycleTests
     }
 
     [Fact]
-    public async Task UnknownCommitPermanentlyLatchesCustodyClosedAndDrainWaitsForInFlightWork()
+    public async Task UnknownCommitPermanentlyLatchesCustodyAcrossRestartsAndDrainWaitsForInFlightWork()
     {
-        var custody = new WorkerCustodyCoordinator(Installation, Guid.NewGuid(), custodyEpoch: 1);
-        var permitId = Guid.NewGuid();
-        var admission = new StubAdmission { Ready = true, Next = new("issued", permitId, 1, 5, Now.AddSeconds(2), null) };
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource<WorkerTransitionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var root = new StubRoot { OnExecute = () => { started.TrySetResult(); return release.Task; } };
-        var executor = new WorkerTransitionExecutor(custody, admission, root,
-            _ => Task.FromResult(new WorkerReadinessReport(true, [])), () => Now);
+        var dir = CreatePrivateTempDir();
+        try
+        {
+            var lockPath = Path.Combine(dir, "worker.lock");
+            Guid unknownOpId;
+            using (var custodyLock = WorkerCustodyLock.Acquire(lockPath))
+            {
+                var custody = new WorkerCustodyCoordinator(Installation, Guid.NewGuid(), custodyEpoch: 1,
+                    unknownMarkerPath: custodyLock.UnknownMarkerPath);
+                var permitId = Guid.NewGuid();
+                var admission = new StubAdmission { Ready = true, Next = new("issued", permitId, 1, 5, Now.AddSeconds(2), null) };
+                var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var release = new TaskCompletionSource<WorkerTransitionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var root = new StubRoot { OnExecute = () => { started.TrySetResult(); return release.Task; } };
+                var executor = new WorkerTransitionExecutor(custody, admission, root,
+                    (_, _) => Task.FromResult(new WorkerReadinessReport(true, [])), () => Now);
 
-        var item = WorkItem();
-        var running = executor.ExecuteAsync(item);
-        await started.Task;
+                var item = WorkItem();
+                unknownOpId = item.OperationId;
+                var running = executor.ExecuteAsync(item);
+                await started.Task;
 
-        // SIGTERM drain waits for the active operation and stops accepting new work.
-        var draining = custody.DrainAsync(TimeSpan.FromSeconds(5));
-        Assert.True(custody.IsDraining);
-        Assert.Equal(WorkerTransitionStatus.NotReady, (await executor.ExecuteAsync(WorkItem())).Status);
+                // SIGTERM drain waits for the active operation and stops accepting new work.
+                var draining = custody.DrainAsync(TimeSpan.FromSeconds(5));
+                Assert.True(custody.IsDraining);
+                Assert.Equal(WorkerTransitionStatus.NotReady, (await executor.ExecuteAsync(WorkItem())).Status);
 
-        release.SetResult(new(WorkerTransitionStatus.Unknown, ReasonCode: "commit_unknown"));
-        var outcome = await running;
-        Assert.Equal(WorkerTransitionStatus.Unknown, outcome.Status);
-        Assert.True(await draining);
-        Assert.True(custody.HasUnresolvedUnknown);
-        Assert.Equal(item.OperationId, custody.UnresolvedUnknownOperationId);
+                release.SetResult(new(WorkerTransitionStatus.Unknown, ReasonCode: "commit_unknown"));
+                var outcome = await running;
+                Assert.Equal(WorkerTransitionStatus.Unknown, outcome.Status);
+                Assert.True(await draining);
+                Assert.True(custody.HasUnresolvedUnknown);
+                Assert.Equal(unknownOpId, custody.UnresolvedUnknownOperationId);
+                Assert.True(File.Exists(custodyLock.UnknownMarkerPath));
+            }
+
+            // Simulate restart: a brand-new WorkerCustodyCoordinator must reload the persisted Unknown latch and stay fail-closed.
+            using (var restartedLock = WorkerCustodyLock.Acquire(lockPath))
+            {
+                var restarted = new WorkerCustodyCoordinator(Installation, Guid.NewGuid(), custodyEpoch: 2,
+                    unknownMarkerPath: restartedLock.UnknownMarkerPath);
+                Assert.True(restarted.HasUnresolvedUnknown);
+                Assert.Equal(unknownOpId, restarted.UnresolvedUnknownOperationId);
+                Assert.Null(await restarted.TryEnterOperationAsync());
+
+                // Only explicit stopped reconciliation clears the persisted marker.
+                WorkerUnknownCustodyStore.ClearAfterStoppedReconciliation(restartedLock.UnknownMarkerPath);
+                var reconciled = new WorkerCustodyCoordinator(Installation, Guid.NewGuid(), custodyEpoch: 3,
+                    unknownMarkerPath: restartedLock.UnknownMarkerPath);
+                Assert.False(reconciled.HasUnresolvedUnknown);
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
     }
 
-    private static WorkerTransitionWorkItem WorkItem()
+    private static WorkerTransitionWorkItem WorkItem(string transitionKind = "admit")
     {
         var tenant = Guid.NewGuid();
         var instance = Guid.NewGuid();
         var op = Guid.NewGuid();
         var audit = new AuditIntent(1, op, op, AuditIntentStage.Mutation, Guid.NewGuid(), tenant, Guid.NewGuid(),
-            "workflow.start", "environment", Guid.NewGuid(), 1, 2, "worker.admit", Now, op);
+            "workflow.start", "environment", Guid.NewGuid(), 1, 2, "worker." + transitionKind, Now, op);
         return new(Guid.NewGuid(), new(Installation, tenant, instance), Guid.NewGuid(), op, 1,
-            new string('a', 64), "admit", WorkflowState.Running, audit);
+            new string('a', 64), transitionKind, WorkflowState.Running, audit);
     }
 
     private static string CreatePrivateTempDir()

@@ -79,6 +79,9 @@ public sealed class AuthorityFenceTests
         Assert.Equal(AuthorityFenceMode.Enforced, new ReleaseMutationTransaction(Guid.NewGuid(), null!, null!, null!, null!, null!, gate, null!, fence).FenceMode);
         Assert.Equal(AuthorityFenceMode.Enforced,
             new ApprovalMutationTransaction(Guid.NewGuid(), null!, null!, null!, null!, null!, null!, null!, gate, null!, fence).FenceMode);
+        // PR #42 Codex P1: supported CLI entry point must wire an enforced authority fence so worker permits cannot outlive registry binding changes.
+        Assert.Equal(AuthorityFenceMode.Enforced,
+            LocalRegistryCredentialCommand.CreateCoordinator(Guid.NewGuid(), null!, null!, null!, null!, gate, null!).FenceMode);
     }
 
     [Fact]

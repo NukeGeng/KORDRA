@@ -66,7 +66,8 @@ public static class InternalAdmissionWire
                 !Id(root, "requestId", out var request) || !Id(root, "tenantId", out var tenant) ||
                 !Id(root, "instanceId", out var instance) || !Id(root, "stepId", out var step) ||
                 !Id(root, "operationId", out var operation) || !Id(root, "bootId", out var boot) ||
-                !Count(root, "expectedVersion", out var expected) || !Count(root, "custodyEpoch", out var custody) ||
+                !Count(root, "expectedVersion", out var expected) || expected < 1 || expected >= long.MaxValue ||
+                !Count(root, "custodyEpoch", out var custody) ||
                 Text(root, "specificationHash") is not { Length: 64 } hash || !hash.All(char.IsAsciiHexDigitLower) ||
                 Text(root, "transitionKind") is not { } kind || !WorkflowDelegationAuthority.PilotKinds.Contains(kind))
                 return null;

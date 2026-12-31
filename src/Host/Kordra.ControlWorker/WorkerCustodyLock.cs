@@ -1,8 +1,13 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+
 namespace Kordra.ControlWorker;
 
 /// <summary>
 /// Exclusive OS single-active-holder lock for Kordra.ControlWorker (Worker Authority v1 §Host lifecycle và compatibility).
-/// Prevents two worker processes from holding custody of the same installation concurrently.
+/// Prevents two worker processes from holding custody of the same installation concurrently and requires a private (0700)
+/// parent directory so no other local account can unlink or replace the lock inode.
 /// </summary>
 public sealed class WorkerCustodyLock : IDisposable
 {
@@ -16,6 +21,7 @@ public sealed class WorkerCustodyLock : IDisposable
     }
 
     public string Path { get; }
+    public string UnknownMarkerPath => Path + ".unknown";
     public bool IsHeld => Volatile.Read(ref _disposed) == 0 && !_stream.SafeFileHandle.IsClosed;
 
     public static WorkerCustodyLock Acquire(string lockFilePath)
@@ -25,13 +31,14 @@ public sealed class WorkerCustodyLock : IDisposable
         var full = System.IO.Path.GetFullPath(lockFilePath);
         var info = new FileInfo(full);
         var dir = info.Directory ?? throw new InvalidOperationException("Lock directory missing.");
-        if (!dir.Exists || info.LinkTarget is not null)
+        if (!dir.Exists || dir.LinkTarget is not null || info.LinkTarget is not null)
             throw new InvalidOperationException("ControlWorker lock directory missing or path is a symlink.");
         for (var parent = dir; parent is not null; parent = parent.Parent)
         {
             if ((parent.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidOperationException("ControlWorker lock path traverses a symlink.");
         }
+        EnsurePrivateDirectory(dir.FullName);
 
         FileStream stream;
         try
@@ -56,6 +63,15 @@ public sealed class WorkerCustodyLock : IDisposable
         }
     }
 
+    internal static void EnsurePrivateDirectory(string directoryPath)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        const UnixFileMode shared = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
+            UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+        if ((File.GetUnixFileMode(directoryPath) & shared) != 0)
+            throw new InvalidOperationException("ControlWorker lock directory must be private to the current user (0700).");
+    }
+
     public void RequireHeld()
     {
         if (!IsHeld) throw new InvalidOperationException("ControlWorker installation custody lock was released.");
@@ -68,14 +84,96 @@ public sealed class WorkerCustodyLock : IDisposable
 }
 
 /// <summary>
+/// Persists unresolved <c>Unknown</c>-commit custody state in a private atomic <c>0600</c> marker file inside the
+/// private lock directory so a restart after crash or exit stays fail-closed until explicit stopped reconciliation.
+/// </summary>
+public static class WorkerUnknownCustodyStore
+{
+    public static Guid? Load(string markerPath, Guid expectedInstallationId)
+    {
+        if (string.IsNullOrWhiteSpace(markerPath) || !Path.IsPathFullyQualified(markerPath))
+            throw new ArgumentException("Absolute unknown-custody marker path required.", nameof(markerPath));
+        var full = Path.GetFullPath(markerPath);
+        if (!File.Exists(full)) return null;
+
+        var bytes = ControlWorkerManifest.ReadPrivateRegularFile(full, 4 * 1024);
+        try
+        {
+            using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 2 });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("schemaVersion", out var v) || v.GetRawText() != "1" ||
+                !root.TryGetProperty("installationId", out var inst) ||
+                !Guid.TryParseExact(inst.GetString(), "D", out var installationId) || installationId != expectedInstallationId ||
+                !root.TryGetProperty("operationId", out var op) ||
+                !Guid.TryParseExact(op.GetString(), "D", out var operationId) || operationId == Guid.Empty)
+                throw new InvalidOperationException("Corrupt or mismatched ControlWorker unknown-custody marker.");
+            return operationId;
+        }
+        catch (JsonException)
+        {
+            throw new InvalidOperationException("Corrupt ControlWorker unknown-custody marker.");
+        }
+    }
+
+    public static void Persist(string markerPath, Guid installationId, Guid operationId, Guid bootId, long custodyEpoch,
+        DateTimeOffset recordedAtUtc)
+    {
+        if (string.IsNullOrWhiteSpace(markerPath) || !Path.IsPathFullyQualified(markerPath))
+            throw new ArgumentException("Absolute unknown-custody marker path required.", nameof(markerPath));
+        var full = Path.GetFullPath(markerPath);
+        var dir = Path.GetDirectoryName(full) ?? throw new InvalidOperationException("Unknown-custody directory missing.");
+        WorkerCustodyLock.EnsurePrivateDirectory(dir);
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            installationId = installationId.ToString("D"),
+            operationId = operationId.ToString("D"),
+            bootId = bootId.ToString("D"),
+            custodyEpoch,
+            recordedAtUtc = recordedAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)
+        });
+        var tempPath = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var fs = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                var data = Encoding.UTF8.GetBytes(payload);
+                fs.Write(data, 0, data.Length);
+                fs.Flush(flushToDisk: true);
+            }
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(tempPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            File.Move(tempPath, full, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+            throw;
+        }
+    }
+
+    public static void ClearAfterStoppedReconciliation(string markerPath)
+    {
+        if (string.IsNullOrWhiteSpace(markerPath) || !Path.IsPathFullyQualified(markerPath))
+            throw new ArgumentException("Absolute unknown-custody marker path required.", nameof(markerPath));
+        var full = Path.GetFullPath(markerPath);
+        if (File.Exists(full)) File.Delete(full);
+    }
+}
+
+/// <summary>
 /// Tracks one worker boot's custody epoch, active concurrency slot (1), queued receive cap (&lt;= 16),
-/// graceful drain (&lt;= 10 s), and fail-closed Unknown-commit latch. Unknown custody never self-clears.
+/// graceful drain (&lt;= 10 s), and fail-closed Unknown-commit latch (persisted across restarts when configured).
+/// Unknown custody never self-clears.
 /// </summary>
 public sealed class WorkerCustodyCoordinator
 {
     private readonly object _gate = new();
     private readonly SemaphoreSlim _executionSlot;
     private readonly int _maxQueuedReceives;
+    private readonly string? _unknownMarkerPath;
     private readonly TaskCompletionSource _drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _queuedReceives;
     private int _inFlight;
@@ -84,7 +182,8 @@ public sealed class WorkerCustodyCoordinator
 
     public WorkerCustodyCoordinator(Guid installationId, Guid bootId, long custodyEpoch,
         int consumerConcurrency = ControlWorkerManifest.PilotConsumerConcurrency,
-        int maxQueuedReceives = ControlWorkerManifest.PilotMaxQueuedReceives)
+        int maxQueuedReceives = ControlWorkerManifest.PilotMaxQueuedReceives,
+        string? unknownMarkerPath = null)
     {
         if (installationId == Guid.Empty) throw new ArgumentException("Installation ID required.", nameof(installationId));
         if (bootId == Guid.Empty) throw new ArgumentException("Boot ID required.", nameof(bootId));
@@ -97,7 +196,12 @@ public sealed class WorkerCustodyCoordinator
         BootId = bootId;
         CustodyEpoch = custodyEpoch;
         _maxQueuedReceives = maxQueuedReceives;
+        _unknownMarkerPath = unknownMarkerPath;
         _executionSlot = new SemaphoreSlim(consumerConcurrency, consumerConcurrency);
+        if (unknownMarkerPath is not null)
+        {
+            _unresolvedUnknownOperationId = WorkerUnknownCustodyStore.Load(unknownMarkerPath, installationId);
+        }
     }
 
     public Guid InstallationId { get; }
@@ -115,7 +219,10 @@ public sealed class WorkerCustodyCoordinator
         if (operationId == Guid.Empty) throw new ArgumentException("Operation ID required.", nameof(operationId));
         lock (_gate)
         {
-            _unresolvedUnknownOperationId ??= operationId;
+            var persistedId = _unresolvedUnknownOperationId ?? operationId;
+            if (_unknownMarkerPath is not null && _unresolvedUnknownOperationId is null)
+                WorkerUnknownCustodyStore.Persist(_unknownMarkerPath, InstallationId, persistedId, BootId, CustodyEpoch, DateTimeOffset.UtcNow);
+            _unresolvedUnknownOperationId = persistedId;
         }
     }
 

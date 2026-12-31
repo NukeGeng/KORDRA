@@ -1,17 +1,38 @@
 using System.Text;
 using System.Text.Json;
 using Kordra.BuildingBlocks.Security;
+using Kordra.Modules.AuditCompliance.Contracts;
 using Kordra.Modules.AuditCompliance.Infrastructure;
 using Kordra.Modules.IdentityAccess.Authentication;
+using Kordra.Modules.IdentityAccess.Authorization;
+using Kordra.Modules.IdentityAccess.Contracts;
 using Kordra.Modules.IdentityAccess.Infrastructure;
+using Kordra.Modules.ProjectEnvironment.Contracts;
 using Kordra.Modules.TenantManagement;
 using Kordra.Modules.TenantManagement.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace Kordra.Api;
 
 public static class LocalRegistryCredentialCommand
 {
+    /// <summary>
+    /// Constructs the offline registry-credential coordinator for CLI execution with an enforced PostgreSQL authority
+    /// fence so every committed bind, rotate, or revoke locks <c>iam_workflow.authority_fences</c> and advances the
+    /// installation authority epoch (fail-closed when the authority schema or active API-kind admin service is absent).
+    /// </summary>
+    public static OfflineRegistryCredentialCoordinator CreateCoordinator(
+        Guid installationId,
+        IDbContextFactory<KordraIdentityDbContext> identity,
+        IPolicyTenantAuthority tenants,
+        IProjectIdentityReader projects,
+        IAuditAppendPort lookups,
+        FairAsyncReaderWriterAdmissionGate gate,
+        IAuthorityClock clock) =>
+        new(installationId, identity, tenants, projects, lookups, gate, clock,
+            fence: new PostgresAuthorityFence(installationId));
+
     public static async Task<int> RunAsync(string[] args, LocalPilotHostOptions options)
     {
         if (!(args is ["inspect", _, _] || args is ["apply", _, _, _])) return 2;
@@ -35,8 +56,8 @@ public static class LocalRegistryCredentialCommand
         var authentication = provider.GetRequiredService<LocalAuthenticationService>();
         await authentication.InitializeOfflineClockAsync(custody);
         var gate = provider.GetRequiredService<FairAsyncReaderWriterAdmissionGate>();
-        var coordinator = new OfflineRegistryCredentialCoordinator(options.Authentication.InstallationId, identity,
-            new TenantOrganizationAuthority(tenants), provider.GetRequiredService<Kordra.Modules.ProjectEnvironment.Contracts.IProjectIdentityReader>(), lookups, gate, authentication);
+        var coordinator = CreateCoordinator(options.Authentication.InstallationId, identity,
+            new TenantOrganizationAuthority(tenants), provider.GetRequiredService<IProjectIdentityReader>(), lookups, gate, authentication);
         if (args[0] == "inspect")
         {
             var impact = await coordinator.InspectAsync(custody, Encoding.UTF8.GetBytes(json));
