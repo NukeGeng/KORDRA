@@ -7,6 +7,18 @@ using Npgsql;
 namespace Kordra.ControlWorker;
 
 /// <summary>
+/// Compiled SHA-256 pins of the reviewed owner SQL artifacts that this ControlWorker build expects. Verified by
+/// <see cref="ControlWorkerManifest.VerifyCompiledOwnerArtifacts"/> and drift-tested against the source SQL files.
+/// </summary>
+public static class CompiledOwnerSqlPins
+{
+    public const string IamWorkflowAuthorityV3Sha256 = "8e662a325e1848d13736b5d89a71584a6171ee02cf55eaefcab402805b03924f";
+    public const string WflOwnerFunctionsV2Sha256 = "83f49e0deacbd35dc0deb3a60292f6b82c80e79ca75a094af371fa868e3ae053";
+    public const string AudBoundAppendV1Sha256 = "fe3bf0f0c54340b9c524a03ed15fd5eb5d11591a66c7a5e57265870aac9ae5af";
+    public static string MsgReservationSchemaSha256 => OwnedMessagingReservationSchema.Sha256;
+}
+
+/// <summary>
 /// 12.3e private worker manifest (Worker Authority v1 §Host lifecycle và compatibility). Never logged or passed via CLI/env
 /// secrets. Enforces private 0700/0600 file custody, pinned SQL artifact hashes, pilot capacity caps (max 100 active
 /// instances, concurrency 1, max 16 queued receives, drain &lt;= 10 s), and TLS VerifyFull on remote PostgreSQL targets.
@@ -120,11 +132,23 @@ public sealed record ControlWorkerManifest(
             throw new InvalidOperationException("Remote PostgreSQL target requires SslMode=VerifyFull and an explicit RootCertificate.");
     }
 
-    /// <summary>Loads the worker credential and verifies installation identity and MSG reservation schema hash.</summary>
+    /// <summary>Verifies all four expected owner SQL artifact hashes against the compiled ControlWorker pins.</summary>
+    public void VerifyCompiledOwnerArtifacts()
+    {
+        if (!string.Equals(ExpectedIamSqlSha256, CompiledOwnerSqlPins.IamWorkflowAuthorityV3Sha256, StringComparison.Ordinal))
+            throw new InvalidOperationException("Expected IAM workflow authority SQL hash does not match compiled artifact.");
+        if (!string.Equals(ExpectedWflSqlSha256, CompiledOwnerSqlPins.WflOwnerFunctionsV2Sha256, StringComparison.Ordinal))
+            throw new InvalidOperationException("Expected WFL owner functions SQL hash does not match compiled artifact.");
+        if (!string.Equals(ExpectedAudSqlSha256, CompiledOwnerSqlPins.AudBoundAppendV1Sha256, StringComparison.Ordinal))
+            throw new InvalidOperationException("Expected AUD bound-append SQL hash does not match compiled artifact.");
+        if (!string.Equals(ExpectedMsgReservationSha256, CompiledOwnerSqlPins.MsgReservationSchemaSha256, StringComparison.Ordinal))
+            throw new InvalidOperationException("Expected MSG reservation schema hash does not match compiled artifact.");
+    }
+
+    /// <summary>Loads the worker credential and verifies installation identity and all four owner SQL artifact hashes.</summary>
     public WorkerCredential LoadVerifiedCredential()
     {
-        if (!string.Equals(ExpectedMsgReservationSha256, OwnedMessagingReservationSchema.Sha256, StringComparison.Ordinal))
-            throw new InvalidOperationException("Expected MSG reservation schema hash does not match compiled artifact.");
+        VerifyCompiledOwnerArtifacts();
         var credential = WorkerCredentialFile.Load(WorkerCredentialFilePath);
         if (credential.InstallationId != InstallationId)
             throw new InvalidOperationException("Worker credential installationId does not match worker manifest.");

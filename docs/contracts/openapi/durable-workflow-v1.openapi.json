@@ -3,7 +3,7 @@
   "info": {
     "title": "Kordra Durable Workflow v1 API (T12.3f)",
     "version": "1.0.0",
-    "description": "Scope-safe HTTP API for Durable Workflow v1 (start, scoped metadata read, cancel, evidence-bound reconciliation, reauthorization). Requires explicit two-process activation passing WorkflowActivationGate and AuthorityWriterRegistry.RequireEnforcedCoverage()."
+    "description": "Scope-safe HTTP API for Durable Workflow v1 (start, scoped metadata read, cancel, evidence-bound reconciliation, reauthorization). All POST mutations require application/json framing (<= 16 KiB, JSON depth <= 2, no Content-Encoding, no query parameters, closed schemaVersion 1 objects with additionalProperties: false), authenticated cookie session and X-Kordra-CSRF. Requires explicit two-process activation passing WorkflowActivationGate and AuthorityWriterRegistry.RequireEnforcedCoverage()."
   },
   "paths": {
     "/api/v1/environments/{environment}/workflows": {
@@ -11,18 +11,55 @@
         "operationId": "startWorkflow",
         "summary": "Start a durable workflow from an approved immutable release revision",
         "parameters": [
-          { "name": "environment", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128 } },
-          { "name": "X-Kordra-CSRF", "in": "header", "required": true, "schema": { "type": "string" } }
+          { "name": "environment", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/LowercaseUuid" } },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[!-+,--~]{1,128}$" }
+          },
+          { "name": "X-Kordra-CSRF", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1 } }
         ],
+        "requestBody": {
+          "required": true,
+          "description": "Closed schemaVersion 1 workflow start payload (<= 16 KiB, depth <= 2). No caller-supplied actor, tenant, policy, or instance fields are permitted.",
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/WorkflowStartRequestV1" }
+            }
+          }
+        },
         "responses": {
-          "202": { "description": "Durable workflow created or exact idempotent replay returned with strong ETag" },
-          "400": { "description": "Invalid request payload or framing" },
-          "401": { "description": "Session invalid or missing" },
-          "403": { "description": "Denied by CSRF, permission or resource policy" },
-          "409": { "description": "Idempotency key reused with conflicting business hash" },
-          "413": { "description": "Request body exceeded 16 KiB" },
-          "503": { "description": "Capacity exceeded, unavailable, or commit_unknown (opaque operationId only to admitted caller)" }
+          "202": {
+            "description": "Durable workflow created or exact idempotent replay returned with strong ETag",
+            "headers": {
+              "ETag": { "required": true, "schema": { "$ref": "#/components/schemas/StrongWorkflowEtag" } },
+              "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowMutationAcceptedResponseV1" }
+              }
+            }
+          },
+          "400": { "description": "Invalid request payload or framing", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "401": { "description": "Session invalid or missing", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "403": { "description": "Denied by CSRF, permission or resource policy", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "409": { "description": "Idempotency key reused with conflicting business hash", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "413": { "description": "Request body exceeded 16 KiB", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "503": {
+            "description": "Capacity exceeded, unavailable, or commit_unknown (opaque operationId only to admitted caller)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/WorkflowErrorResponseV1" },
+                    { "$ref": "#/components/schemas/WorkflowCommitUnknownResponseV1" }
+                  ]
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -31,16 +68,26 @@
         "operationId": "readWorkflow",
         "summary": "Read scoped workflow metadata and bounded transition history (<= 50 entries, <= 256 KiB)",
         "parameters": [
-          { "name": "workflow", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "name": "beforeVersion", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1 } }
+          { "name": "workflow", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/LowercaseUuid" } },
+          { "name": "beforeVersion", "in": "query", "required": false, "schema": { "type": "integer", "format": "int64", "minimum": 1 } }
         ],
         "responses": {
-          "200": { "description": "Scoped workflow metadata (Cache-Control: no-store)" },
-          "400": { "description": "Invalid workflow ID or beforeVersion cursor" },
-          "401": { "description": "Session invalid" },
-          "403": { "description": "Denied by workflow.read policy" },
-          "404": { "description": "Workflow not found or outside caller scope" },
-          "503": { "description": "Unavailable" }
+          "200": {
+            "description": "Scoped workflow metadata (Cache-Control: no-store)",
+            "headers": {
+              "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          },
+          "400": { "description": "Invalid workflow ID or beforeVersion cursor", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "401": { "description": "Session invalid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "403": { "description": "Denied by workflow.read policy", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "404": { "description": "Workflow not found or outside caller scope", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "503": { "description": "Unavailable", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } }
         }
       }
     },
@@ -49,19 +96,52 @@
         "operationId": "cancelWorkflow",
         "summary": "Persist durable cancellation intent (does not claim undo of confirmed external effects)",
         "parameters": [
-          { "name": "workflow", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "name": "If-Match", "in": "header", "required": true, "schema": { "type": "string" } },
-          { "name": "X-Kordra-CSRF", "in": "header", "required": true, "schema": { "type": "string" } }
+          { "name": "workflow", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/LowercaseUuid" } },
+          { "name": "If-Match", "in": "header", "required": true, "schema": { "$ref": "#/components/schemas/StrongWorkflowEtag" } },
+          { "name": "X-Kordra-CSRF", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1 } }
         ],
+        "requestBody": {
+          "required": true,
+          "description": "Closed schemaVersion 1 cancellation intent payload (<= 16 KiB, depth <= 2). Expected version is carried exclusively in the strong If-Match ETag header.",
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/WorkflowCancelRequestV1" }
+            }
+          }
+        },
         "responses": {
-          "202": { "description": "Durable cancellation intent recorded" },
-          "400": { "description": "Invalid payload or reasonCode" },
-          "401": { "description": "Session invalid" },
-          "403": { "description": "Denied" },
-          "404": { "description": "Not found" },
-          "409": { "description": "Conflicting cancellation request" },
-          "412": { "description": "Missing, weak or stale If-Match ETag" },
-          "503": { "description": "Unavailable or commit_unknown" }
+          "202": {
+            "description": "Durable cancellation intent recorded",
+            "headers": {
+              "ETag": { "required": true, "schema": { "$ref": "#/components/schemas/StrongWorkflowEtag" } },
+              "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowMutationAcceptedResponseV1" }
+              }
+            }
+          },
+          "400": { "description": "Invalid payload or reasonCode", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "401": { "description": "Session invalid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "403": { "description": "Denied", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "404": { "description": "Not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "409": { "description": "Conflicting cancellation request", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "412": { "description": "Missing, weak or stale If-Match ETag", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "413": { "description": "Request body exceeded 16 KiB", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "503": {
+            "description": "Unavailable or commit_unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/WorkflowErrorResponseV1" },
+                    { "$ref": "#/components/schemas/WorkflowCommitUnknownResponseV1" }
+                  ]
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -70,17 +150,50 @@
         "operationId": "reconcileWorkflow",
         "summary": "Submit evidence-bound reconciliation decision (BindMatchingCommittedReceipt or ConfirmKnownRollback)",
         "parameters": [
-          { "name": "workflow", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "name": "X-Kordra-CSRF", "in": "header", "required": true, "schema": { "type": "string" } }
+          { "name": "workflow", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/LowercaseUuid" } },
+          { "name": "X-Kordra-CSRF", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1 } }
         ],
+        "requestBody": {
+          "required": true,
+          "description": "Closed schemaVersion 1 evidence-bound reconciliation decision payload (<= 16 KiB, depth <= 2).",
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/WorkflowReconciliationRequestV1" }
+            }
+          }
+        },
         "responses": {
-          "202": { "description": "Durable evidence-verified reconciliation decision recorded" },
-          "400": { "description": "Invalid decision kind, version or evidence hash" },
-          "401": { "description": "Session invalid" },
-          "403": { "description": "Denied" },
-          "404": { "description": "Not found" },
-          "409": { "description": "Conflicting reconciliation decision" },
-          "503": { "description": "Unavailable or commit_unknown" }
+          "202": {
+            "description": "Durable evidence-verified reconciliation decision recorded",
+            "headers": {
+              "ETag": { "required": true, "schema": { "$ref": "#/components/schemas/StrongWorkflowEtag" } },
+              "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowMutationAcceptedResponseV1" }
+              }
+            }
+          },
+          "400": { "description": "Invalid decision kind, version or evidence hash", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "401": { "description": "Session invalid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "403": { "description": "Denied", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "404": { "description": "Not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "409": { "description": "Conflicting reconciliation decision", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "413": { "description": "Request body exceeded 16 KiB", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "503": {
+            "description": "Unavailable or commit_unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/WorkflowErrorResponseV1" },
+                    { "$ref": "#/components/schemas/WorkflowCommitUnknownResponseV1" }
+                  ]
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -89,19 +202,185 @@
         "operationId": "reauthorizeWorkflow",
         "summary": "Issue next delegation generation for a BlockedAuthority workflow (original actor only)",
         "parameters": [
-          { "name": "workflow", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-          { "name": "If-Match", "in": "header", "required": true, "schema": { "type": "string" } },
-          { "name": "X-Kordra-CSRF", "in": "header", "required": true, "schema": { "type": "string" } }
+          { "name": "workflow", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/LowercaseUuid" } },
+          { "name": "If-Match", "in": "header", "required": true, "schema": { "$ref": "#/components/schemas/StrongWorkflowEtag" } },
+          { "name": "X-Kordra-CSRF", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1 } }
         ],
+        "requestBody": {
+          "required": true,
+          "description": "Closed schemaVersion 1 reauthorization payload (<= 16 KiB, depth <= 2). Expected version is carried in If-Match; actor and binding are resolved solely from the authenticated session and trusted owners.",
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/WorkflowReauthorizationRequestV1" }
+            }
+          }
+        },
         "responses": {
-          "202": { "description": "New delegation generation committed and authority epoch advanced" },
-          "400": { "description": "Invalid payload" },
-          "401": { "description": "Session invalid" },
-          "403": { "description": "Denied (must be original actor with workflow.start + release.read)" },
-          "404": { "description": "Not found" },
-          "409": { "description": "Conflicting reauthorization request" },
-          "412": { "description": "Missing, weak or stale If-Match ETag" },
-          "503": { "description": "Unavailable or commit_unknown" }
+          "202": {
+            "description": "New delegation generation committed and authority epoch advanced",
+            "headers": {
+              "ETag": { "required": true, "schema": { "$ref": "#/components/schemas/StrongWorkflowEtag" } },
+              "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowMutationAcceptedResponseV1" }
+              }
+            }
+          },
+          "400": { "description": "Invalid payload", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "401": { "description": "Session invalid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "403": { "description": "Denied (must be original actor with workflow.start + release.read)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "404": { "description": "Not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "409": { "description": "Conflicting reauthorization request", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "412": { "description": "Missing, weak or stale If-Match ETag", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "413": { "description": "Request body exceeded 16 KiB", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkflowErrorResponseV1" } } } },
+          "503": {
+            "description": "Unavailable or commit_unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/WorkflowErrorResponseV1" },
+                    { "$ref": "#/components/schemas/WorkflowCommitUnknownResponseV1" }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "LowercaseUuid": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "Sha256HexLower": {
+        "type": "string",
+        "minLength": 64,
+        "maxLength": 64,
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "StrongWorkflowEtag": {
+        "type": "string",
+        "minLength": 12,
+        "maxLength": 128,
+        "pattern": "^\"wfl-v1:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[1-9][0-9]*\"$"
+      },
+      "WorkflowStartRequestV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schemaVersion",
+          "releaseId",
+          "releaseRevision",
+          "releaseHash",
+          "templateId",
+          "templateVersion",
+          "originalDeadline",
+          "requestId"
+        ],
+        "properties": {
+          "schemaVersion": { "type": "integer", "const": 1 },
+          "releaseId": { "$ref": "#/components/schemas/LowercaseUuid" },
+          "releaseRevision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "releaseHash": { "$ref": "#/components/schemas/Sha256HexLower" },
+          "templateId": { "type": "string", "const": "pilot.checkpoint.v1" },
+          "templateVersion": { "type": "integer", "const": 1 },
+          "originalDeadline": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{7}Z$",
+            "description": "UTC RFC3339 timestamp with exact 7 fractional digits (yyyy-MM-dd'T'HH:mm:ss.fffffff'Z')."
+          },
+          "requestId": { "$ref": "#/components/schemas/LowercaseUuid" }
+        }
+      },
+      "WorkflowCancelRequestV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemaVersion", "requestId", "reasonCode"],
+        "properties": {
+          "schemaVersion": { "type": "integer", "const": 1 },
+          "requestId": { "$ref": "#/components/schemas/LowercaseUuid" },
+          "reasonCode": { "type": "string", "const": "OperatorRequested" }
+        }
+      },
+      "WorkflowReconciliationRequestV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemaVersion", "requestId", "operationId", "expectedVersion", "kind", "evidenceHash"],
+        "properties": {
+          "schemaVersion": { "type": "integer", "const": 1 },
+          "requestId": { "$ref": "#/components/schemas/LowercaseUuid" },
+          "operationId": { "$ref": "#/components/schemas/LowercaseUuid" },
+          "expectedVersion": { "type": "integer", "format": "int64", "minimum": 1, "maximum": 9223372036854775806 },
+          "kind": {
+            "type": "string",
+            "enum": ["BindMatchingCommittedReceipt", "ConfirmKnownRollback"]
+          },
+          "evidenceHash": { "$ref": "#/components/schemas/Sha256HexLower" }
+        }
+      },
+      "WorkflowReauthorizationRequestV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemaVersion", "requestId"],
+        "properties": {
+          "schemaVersion": { "type": "integer", "const": 1 },
+          "requestId": { "$ref": "#/components/schemas/LowercaseUuid" }
+        }
+      },
+      "WorkflowMutationAcceptedResponseV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemaVersion", "correlationId", "instanceId", "version", "specificationHash", "state", "replayed"],
+        "properties": {
+          "schemaVersion": { "type": "integer", "const": 1 },
+          "correlationId": { "$ref": "#/components/schemas/LowercaseUuid" },
+          "instanceId": { "$ref": "#/components/schemas/LowercaseUuid" },
+          "version": { "type": "integer", "format": "int64", "minimum": 1 },
+          "specificationHash": { "type": ["string", "null"] },
+          "state": { "type": ["string", "null"] },
+          "replayed": { "type": "boolean" }
+        }
+      },
+      "WorkflowCommitUnknownResponseV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemaVersion", "correlationId", "code", "operationId"],
+        "properties": {
+          "schemaVersion": { "type": "integer", "const": 1 },
+          "correlationId": { "$ref": "#/components/schemas/LowercaseUuid" },
+          "code": { "type": "string", "const": "commit_unknown" },
+          "operationId": { "type": ["string", "null"] }
+        }
+      },
+      "WorkflowErrorResponseV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemaVersion", "correlationId", "code"],
+        "properties": {
+          "schemaVersion": { "type": "integer", "const": 1 },
+          "correlationId": { "$ref": "#/components/schemas/LowercaseUuid" },
+          "code": {
+            "type": "string",
+            "enum": [
+              "invalid_request",
+              "session_invalid",
+              "request_denied",
+              "workflow_not_found",
+              "conflict",
+              "precondition_failed",
+              "body_too_large",
+              "capacity_exceeded",
+              "workflow_unavailable"
+            ]
+          }
         }
       }
     }

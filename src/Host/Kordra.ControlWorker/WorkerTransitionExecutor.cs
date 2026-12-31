@@ -32,7 +32,10 @@ public sealed record WorkerTransitionWorkItem(
     string SpecificationHash,
     string TransitionKind,
     WorkflowState NextState,
-    AuditIntent AuditIntent);
+    AuditIntent AuditIntent)
+{
+    public bool IsNewInstanceAdmission => string.Equals(TransitionKind, "admit", StringComparison.Ordinal);
+}
 
 public enum WorkerTransitionStatus
 {
@@ -67,7 +70,7 @@ public sealed class WorkerTransitionExecutor(
     WorkerCustodyCoordinator custody,
     IWorkerAdmissionRequester admission,
     IWorkerTransitionRootExecutor rootExecutor,
-    Func<CancellationToken, Task<WorkerReadinessReport>> readinessCheck,
+    Func<bool, CancellationToken, Task<WorkerReadinessReport>> readinessCheck,
     Func<DateTimeOffset> clock)
 {
     private static readonly TimeSpan RootBudget = TimeSpan.FromSeconds(2);
@@ -82,7 +85,7 @@ public sealed class WorkerTransitionExecutor(
         using var slot = await custody.TryEnterOperationAsync(ct).ConfigureAwait(false);
         if (slot is null) return new(WorkerTransitionStatus.NotReady, ReasonCode: "custody_closed_or_saturated");
 
-        var readiness = await readinessCheck(ct).ConfigureAwait(false);
+        var readiness = await readinessCheck(item.IsNewInstanceAdmission, ct).ConfigureAwait(false);
         if (!readiness.Ready)
             return new(WorkerTransitionStatus.NotReady, ReasonCode: string.Join(",", readiness.Reasons));
 

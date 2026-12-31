@@ -59,10 +59,10 @@ public sealed class TwoProcessControlWorkerTests
                 databaseConnectionStringFile = dbPath,
                 lockFilePath = lockPath,
                 storageHealthFile = storagePath,
-                expectedIamSqlSha256 = new string('a', 64),
-                expectedWflSqlSha256 = new string('b', 64),
-                expectedAudSqlSha256 = new string('c', 64),
-                expectedMsgReservationSha256 = OwnedMessagingReservationSchema.Sha256,
+                expectedIamSqlSha256 = CompiledOwnerSqlPins.IamWorkflowAuthorityV3Sha256,
+                expectedWflSqlSha256 = CompiledOwnerSqlPins.WflOwnerFunctionsV2Sha256,
+                expectedAudSqlSha256 = CompiledOwnerSqlPins.AudBoundAppendV1Sha256,
+                expectedMsgReservationSha256 = CompiledOwnerSqlPins.MsgReservationSchemaSha256,
                 maxActiveInstances = 100,
                 consumerConcurrency = 1,
                 maxQueuedReceives = 16,
@@ -70,16 +70,24 @@ public sealed class TwoProcessControlWorkerTests
                 allowLoopbackDatabase = true
             }));
 
-            // 2. Child process --check-manifest verifies private files + hashes and exits 0.
+            // 2. Child process --check-manifest verifies private files + all four compiled SQL hashes and exits 0.
             var (checkExit, checkOut, _) = await RunWorkerAsync(workerDll, "--check-manifest", manifestPath);
             Assert.Equal(0, checkExit);
             Assert.Contains("manifest_valid", checkOut);
 
             // 3. Two-process split-brain test: while parent holds custody lock, child --run exits non-zero immediately.
-            using var held = WorkerCustodyLock.Acquire(lockPath);
-            var (runExit, _, runErr) = await RunWorkerAsync(workerDll, "--run", manifestPath, "--enable-pilot-worker");
-            Assert.Equal(1, runExit);
-            Assert.DoesNotContain(dbPath, runErr); // Never leaks private paths in stderr.
+            using (var held = WorkerCustodyLock.Acquire(lockPath))
+            {
+                Assert.True(held.IsHeld);
+                var (runExit, _, runErr) = await RunWorkerAsync(workerDll, "--run", manifestPath, "--enable-pilot-worker");
+                Assert.Equal(1, runExit);
+                Assert.DoesNotContain(dbPath, runErr); // Never leaks private paths in stderr.
+            }
+
+            // 4. Persisted Unknown-custody restart test: once parent releases lock, child --run sees persisted marker and exits 3 immediately.
+            WorkerUnknownCustodyStore.Persist(lockPath + ".unknown", installation, Guid.NewGuid(), Guid.NewGuid(), 1, DateTimeOffset.UtcNow);
+            var (unknownExit, _, _) = await RunWorkerAsync(workerDll, "--run", manifestPath, "--enable-pilot-worker");
+            Assert.Equal(3, unknownExit);
         }
         finally
         {

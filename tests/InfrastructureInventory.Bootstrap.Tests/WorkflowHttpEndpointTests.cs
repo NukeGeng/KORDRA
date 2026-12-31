@@ -176,6 +176,43 @@ public sealed class WorkflowHttpEndpointTests
     }
 
     [Fact]
+    public void OpenApiContractDeclaresStrictRequestBodiesForAllFourPostRoutes()
+    {
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        var specPath = Path.Combine(repoRoot, "docs", "contracts", "openapi", "durable-workflow-v1.openapi.json");
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(specPath));
+        var root = doc.RootElement;
+        var paths = root.GetProperty("paths");
+        var schemas = root.GetProperty("components").GetProperty("schemas");
+
+        var expected = new Dictionary<string, (string SchemaName, string[] RequiredFields)>
+        {
+            ["/api/v1/environments/{environment}/workflows"] = ("WorkflowStartRequestV1",
+                ["schemaVersion", "releaseId", "releaseRevision", "releaseHash", "templateId", "templateVersion", "originalDeadline", "requestId"]),
+            ["/api/v1/workflows/{workflow}/cancel"] = ("WorkflowCancelRequestV1",
+                ["schemaVersion", "requestId", "reasonCode"]),
+            ["/api/v1/workflows/{workflow}/reconciliation-decisions"] = ("WorkflowReconciliationRequestV1",
+                ["schemaVersion", "requestId", "operationId", "expectedVersion", "kind", "evidenceHash"]),
+            ["/api/v1/workflows/{workflow}/reauthorizations"] = ("WorkflowReauthorizationRequestV1",
+                ["schemaVersion", "requestId"])
+        };
+
+        foreach (var (route, (schemaName, requiredFields)) in expected)
+        {
+            var post = paths.GetProperty(route).GetProperty("post");
+            var body = post.GetProperty("requestBody");
+            Assert.True(body.GetProperty("required").GetBoolean());
+            var schemaRef = body.GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString();
+            Assert.Equal($"#/components/schemas/{schemaName}", schemaRef);
+
+            var schema = schemas.GetProperty(schemaName);
+            Assert.False(schema.GetProperty("additionalProperties").GetBoolean());
+            var actualRequired = schema.GetProperty("required").EnumerateArray().Select(x => x.GetString()!).ToArray();
+            Assert.Equal(requiredFields, actualRequired);
+        }
+    }
+
+    [Fact]
     public async Task InternalListenerOutageAndRestartEnforceFailClosedWorkerAdmission()
     {
         using var pki = new InternalAdmissionTestPki();

@@ -93,16 +93,25 @@ public sealed class OwnerFunctionV3ArtifactTests
         Assert.NotEmpty(issue);
         var fence = issue.IndexOf("FOR UPDATE", StringComparison.Ordinal);
         var pin = issue.IndexOf("'KD024'", StringComparison.Ordinal);
-        Assert.True(fence > 0 && pin > fence, "The pin must be checked after the fence row is locked.");
+        var prior = issue.IndexOf("FROM iam_workflow.permits AS p WHERE p.permit_id = p_permit_id", StringComparison.Ordinal);
+        Assert.True(fence > 0 && pin > fence && prior > pin,
+            "The current pin must be checked under the fence before returning an exact replay.");
         Assert.Contains("p.generation = v_target.generation AND p.spki_sha256 = p_spki_sha256", issue);
         Assert.Contains("p.not_before <= v_now AND v_now < p.not_after AND (p.retired_at IS NULL OR p.retired_at > v_now)", issue);
         Assert.Contains("v_now := clock_timestamp();", issue);
-        // An exact replay must present the same pin; a different pin is a conflict, never a second permit.
+        // An exact replay must present the same pin and generation; a different pin or generation is a conflict, never a second permit.
+        Assert.Contains("AND v_prior.generation = v_target.generation", issue);
         Assert.Contains("AND v_prior.spki_sha256 = p_spki_sha256 THEN", issue);
         Assert.Contains("p_custody_epoch, p_spki_sha256, v_now,", issue);
-        // Everything else of the 12.3b permit and delegation rules is unchanged.
+        // Permit validity can never exceed 2 s, delegation expiry, or the pin's own expiry/retirement window.
         Assert.Contains("CONSTRAINT ck_permits_ttl CHECK (expires_at > issued_at AND expires_at - issued_at <= interval '2 seconds')", sql);
-        Assert.Contains("LEAST(v_now + interval '2 seconds', v_delegation.valid_until)", sql);
+        Assert.Contains("LEAST(p.not_after, COALESCE(p.retired_at, p.not_after)) INTO v_pin_expires_at", issue);
+        Assert.Contains("LEAST(v_now + interval '2 seconds', v_delegation.valid_until, v_pin_expires_at)", issue);
+        // Consumption also rechecks that the pinned certificate remains current under the fence.
+        var consume = Regex.Match(sql, @"CREATE FUNCTION iam_workflow\.consume_permit\(.*?\$fn\$;", RegexOptions.Singleline).Value;
+        Assert.NotEmpty(consume);
+        Assert.Contains("p.spki_sha256 = v_permit.spki_sha256", consume);
+        Assert.Contains("'KD024'", consume);
         Assert.True(Regex.Matches(sql, @"SET epoch = f\.epoch \+ 1").Count >= 4);
     }
 

@@ -31,7 +31,7 @@ A restore can bring back authority facts (sessions, grants, delegations, service
 4. **Independent verification before restart:**
    - Confirm `service apply` returned `"status":"success"` with `AuthorityEpoch` strictly greater than the restored snapshot's pre-restore epoch.
    - Confirm the durable `AUD` `iam.service-manifest` receipt matches `manifestId` and canonical hash, and confirm `app.iam_authority_clock_floors.admitted_utc` is not behind trusted host UTC by `> 1 s`.
-   - Only after verification passes may the operator restart `Kordra.Api` and then `Kordra.ControlWorker`. Any pre-restore permit fails under the fence with `KD005` (`epoch_mismatch`).
+   - Only after verification passes may the operator restart `Kordra.Api` and then `Kordra.ControlWorker`. Under the fence, pre-restore permits are rejected as follows: permits already present in the restored snapshot fail with `KD005` (`epoch_changed` / epoch mismatch) because the offline manifest incremented `authority_epoch`, whereas permits issued after the backup snapshot (whose rows are absent from the restored database) fail earlier with `KD003` (`permit_mismatch` / missing permit row).
 
 ### Exact scoped acceptance — 2026-12-31
 NukeGeng explicitly approved this D6 `installation.restore` procedure on `2026-12-31` so `AuthorityWriterRegistry.Operations` marks `installation.restore` as `RunbookStepAccepted = true`. This acceptance governs the offline authority-epoch invalidation step only and does not authorize live production restores or relax LAB-01 observe-only rules.

@@ -413,6 +413,8 @@ DECLARE
     v_prior iam_workflow.permits%ROWTYPE;
     v_attempt integer;
     v_now timestamp with time zone;
+    v_pin_expires_at timestamp with time zone;
+    v_expires_at timestamp with time zone;
 BEGIN
     SELECT * INTO v_caller FROM iam_workflow.current_service();
     IF v_caller.kind <> 'api' THEN
@@ -423,9 +425,28 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION USING ERRCODE = 'KD002', MESSAGE = 'scope_denied';
     END IF;
+    SELECT * INTO v_target FROM iam_workflow.services AS s
+    WHERE s.service_id = p_service_id AND s.installation_id = v_caller.installation_id;
+    IF NOT FOUND OR v_target.status <> 'active' OR v_target.kind <> 'worker' THEN
+        RAISE EXCEPTION USING ERRCODE = 'KD017', MESSAGE = 'service_not_admitted';
+    END IF;
+    v_now := clock_timestamp();
+    -- D3 (12.3d): the presented certificate pin must be current for the service's current generation, read under the
+    -- fence with the database clock before any exact replay check; rotation, retirement and revocation lock the same fence.
+    IF p_spki_sha256 IS NULL OR p_spki_sha256 !~ '^[0-9a-f]{64}$' THEN
+        RAISE EXCEPTION USING ERRCODE = 'KD024', MESSAGE = 'pin_not_current';
+    END IF;
+    SELECT LEAST(p.not_after, COALESCE(p.retired_at, p.not_after)) INTO v_pin_expires_at
+    FROM iam_workflow.service_pins AS p
+    WHERE p.service_id = v_target.service_id AND p.generation = v_target.generation AND p.spki_sha256 = p_spki_sha256
+        AND p.not_before <= v_now AND v_now < p.not_after AND (p.retired_at IS NULL OR p.retired_at > v_now);
+    IF NOT FOUND THEN
+        RAISE EXCEPTION USING ERRCODE = 'KD024', MESSAGE = 'pin_not_current';
+    END IF;
     SELECT * INTO v_prior FROM iam_workflow.permits AS p WHERE p.permit_id = p_permit_id;
     IF FOUND THEN
         IF v_prior.installation_id = v_caller.installation_id AND v_prior.service_id = p_service_id
+            AND v_prior.generation = v_target.generation
             AND v_prior.tenant_id = p_tenant_id AND v_prior.instance_id = p_instance_id AND v_prior.step_id = p_step_id
             AND v_prior.operation_id = p_operation_id AND v_prior.expected_version = p_expected_version
             AND v_prior.specification_hash = p_specification_hash AND v_prior.template_hash = p_template_hash
@@ -436,19 +457,6 @@ BEGIN
             RETURN;
         END IF;
         RAISE EXCEPTION USING ERRCODE = 'KD016', MESSAGE = 'permit_conflict';
-    END IF;
-    SELECT * INTO v_target FROM iam_workflow.services AS s
-    WHERE s.service_id = p_service_id AND s.installation_id = v_caller.installation_id;
-    IF NOT FOUND OR v_target.status <> 'active' OR v_target.kind <> 'worker' THEN
-        RAISE EXCEPTION USING ERRCODE = 'KD017', MESSAGE = 'service_not_admitted';
-    END IF;
-    v_now := clock_timestamp();
-    -- D3 (12.3d): the presented certificate pin must be current for the service's current generation, read under the
-    -- fence with the database clock; rotation, retirement and revocation lock the same fence.
-    IF p_spki_sha256 IS NULL OR p_spki_sha256 !~ '^[0-9a-f]{64}$' OR NOT EXISTS (SELECT 1 FROM iam_workflow.service_pins AS p
-            WHERE p.service_id = v_target.service_id AND p.generation = v_target.generation AND p.spki_sha256 = p_spki_sha256
-            AND p.not_before <= v_now AND v_now < p.not_after AND (p.retired_at IS NULL OR p.retired_at > v_now)) THEN
-        RAISE EXCEPTION USING ERRCODE = 'KD024', MESSAGE = 'pin_not_current';
     END IF;
     SELECT * INTO v_delegation FROM iam_workflow.delegations AS d
     WHERE d.installation_id = v_caller.installation_id AND d.tenant_id = p_tenant_id AND d.instance_id = p_instance_id
@@ -474,15 +482,16 @@ BEGIN
     IF v_attempt > 1000 THEN
         RAISE EXCEPTION USING ERRCODE = 'KD020', MESSAGE = 'attempts_exhausted';
     END IF;
+    v_expires_at := LEAST(v_now + interval '2 seconds', v_delegation.valid_until, v_pin_expires_at);
     INSERT INTO iam_workflow.permits (permit_id, attempt, service_id, generation, installation_id, tenant_id, instance_id, step_id,
         operation_id, delegation_id, expected_version, specification_hash, template_hash, release_hash, transition_kind,
         authority_epoch, boot_id, custody_epoch, spki_sha256, issued_at, expires_at)
     VALUES (p_permit_id, v_attempt, v_target.service_id, v_target.generation, v_caller.installation_id, p_tenant_id, p_instance_id,
         p_step_id, p_operation_id, v_delegation.delegation_id, p_expected_version, p_specification_hash, p_template_hash,
         v_delegation.release_hash, p_transition_kind, v_epoch, p_boot_id, p_custody_epoch, p_spki_sha256, v_now,
-        LEAST(v_now + interval '2 seconds', v_delegation.valid_until));
+        v_expires_at);
     permit_id := p_permit_id; attempt := v_attempt; authority_epoch := v_epoch; issued_at := v_now;
-    expires_at := LEAST(v_now + interval '2 seconds', v_delegation.valid_until); duplicate := false;
+    expires_at := v_expires_at; duplicate := false;
 END
 $fn$;
 
@@ -495,6 +504,7 @@ DECLARE
     v_epoch bigint;
     v_permit iam_workflow.permits%ROWTYPE;
     v_delegation iam_workflow.delegations%ROWTYPE;
+    v_now timestamp with time zone;
 BEGIN
     SELECT * INTO v_service FROM iam_workflow.current_service();
     IF v_service.kind <> 'worker' THEN
@@ -524,14 +534,23 @@ BEGIN
     IF v_permit.authority_epoch <> v_epoch THEN
         RAISE EXCEPTION USING ERRCODE = 'KD005', MESSAGE = 'epoch_changed';
     END IF;
-    IF clock_timestamp() >= v_permit.expires_at THEN
+    v_now := clock_timestamp();
+    IF v_now >= v_permit.expires_at THEN
         RAISE EXCEPTION USING ERRCODE = 'KD006', MESSAGE = 'permit_expired';
     END IF;
+    -- D3 (12.3d): permit consumption also requires the pinned certificate to remain current under the fence.
+    IF NOT EXISTS (SELECT 1 FROM iam_workflow.service_pins AS p
+            WHERE p.service_id = v_service.service_id AND p.generation = v_service.generation
+            AND p.spki_sha256 = v_permit.spki_sha256
+            AND p.not_before <= v_now AND v_now < p.not_after
+            AND (p.retired_at IS NULL OR p.retired_at > v_now)) THEN
+        RAISE EXCEPTION USING ERRCODE = 'KD024', MESSAGE = 'pin_not_current';
+    END IF;
     SELECT * INTO v_delegation FROM iam_workflow.delegations AS d WHERE d.delegation_id = v_permit.delegation_id;
-    IF NOT FOUND OR v_delegation.revoked_at IS NOT NULL OR v_delegation.valid_until <= clock_timestamp() THEN
+    IF NOT FOUND OR v_delegation.revoked_at IS NOT NULL OR v_delegation.valid_until <= v_now THEN
         RAISE EXCEPTION USING ERRCODE = 'KD018', MESSAGE = 'delegation_not_current';
     END IF;
-    UPDATE iam_workflow.permits AS p SET consumed_xact = pg_current_xact_id(), consumed_at = clock_timestamp()
+    UPDATE iam_workflow.permits AS p SET consumed_xact = pg_current_xact_id(), consumed_at = v_now
     WHERE p.permit_id = p_permit_id;
     tenant_id := v_permit.tenant_id; consumed_xact := pg_current_xact_id(); duplicate := false;
 END
