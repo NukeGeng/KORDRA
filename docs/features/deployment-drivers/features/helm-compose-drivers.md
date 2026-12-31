@@ -2,7 +2,7 @@
 id: FEAT-DRV-001
 status: proposed
 owner: unassigned
-last_reviewed: 2026-10-20
+last_reviewed: 2026-12-31
 module_id: MOD-DRV
 feature_id: FEAT-DRV-001
 phase: MVP
@@ -60,3 +60,4 @@ Driver conformance suite passes plan/execute/observe, duplication, credential an
 - Test files: **unmapped** (`test_paths: []`).
 - Evidence: `PENDING` — link PR / commit / test report when implemented.
 - Open decisions: `NEEDS-DECISION` for any policy-specific variant not covered by accepted ADR.
+- T13 design package (`2026-12-31`, `proposed`): see [ADR-0026](../../../decisions/0026-helm-kubernetes-sandbox-deployment.md) (D1–D9) and [deployment-execution-v1.md](../../../contracts/deployment-execution-v1.md) for the closed `helm.kubernetes.v1` driver allowlist, separated write credentials (`deployment.helm.write.v1`), GitOps single-writer preflight and `DRV-C1..C4` conformance gates awaiting exact-content owner approval before creating `MOD-DRV` source.

@@ -2,7 +2,7 @@
 id: FEAT-DEP-001
 status: proposed
 owner: unassigned
-last_reviewed: 2026-10-20
+last_reviewed: 2026-12-31
 module_id: MOD-DEP
 feature_id: FEAT-DEP-001
 phase: MVP
@@ -60,3 +60,4 @@ No deployment succeeds without observation; rollback result independently verifi
 - Test files: **unmapped** (`test_paths: []`).
 - Evidence: `PENDING` — link PR / commit / test report when implemented.
 - Open decisions: `NEEDS-DECISION` for any policy-specific variant not covered by accepted ADR.
+- T13 design package (`2026-12-31`, `proposed`): see [ADR-0026](../../../decisions/0026-helm-kubernetes-sandbox-deployment.md) (D1–D9) and [deployment-execution-v1.md](../../../contracts/deployment-execution-v1.md) for the Helm/Kubernetes sandbox deploy → independent `T09.1` verify → controlled rollback design awaiting exact-content owner approval before creating `MOD-DEP` source.

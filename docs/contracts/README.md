@@ -2,7 +2,7 @@
 id: CTR-INDEX
 status: proposed
 owner: unassigned
-last_reviewed: 2026-10-25
+last_reviewed: 2026-12-31
 ---
 
 # Public contracts and compatibility
@@ -20,6 +20,8 @@ last_reviewed: 2026-10-25
 - [Client API handoff v1](client-api-handoff-v1.md) — proposed independently owned clients integration, schemas and UI states.
 - [Release and approval v1](release-approval-v1.md) — proposed exact T11.0–T11.3 release-intent policy, immutable revisions and scoped queue/decisions; ADR-0005 acceptance pending, no execution authority.
 - [Release/execution v1](release-execution-v1.md) — future execution-plan/durable delivery/worker/verification proposal; not a T11 worker grant.
+- [Durable Workflow v1 OpenAPI](openapi/durable-workflow-v1.openapi.json) — 12.3f scope-safe HTTP API snapshot for [Durable Workflow v1](durable-workflow-v1.md) (5 routes, opt-in after `WorkflowActivationGate`).
+- [Deployment Execution v1](deployment-execution-v1.md) — **proposed** T13 Helm / Kubernetes sandbox deployment, independent `T09.1` digest/health verification and controlled rollback contract under [ADR-0026](../decisions/0026-helm-kubernetes-sandbox-deployment.md) (awaits exact-content owner approval).
 
 The delivery design and ADR-0012 distinguish accepted runtime contracts from proposed future contracts. Acceptance alone is not implementation; dated owner source/tests and exact PR/CI evidence supply that distinction. No contract grants permission to operate a target.
 
