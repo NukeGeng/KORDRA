@@ -2,7 +2,7 @@
 id: FEAT-TEN-001
 status: proposed
 owner: NukeGeng
-last_reviewed: 2026-10-25
+last_reviewed: 2026-12-25
 module_id: MOD-TEN
 feature_id: FEAT-TEN-001
 phase: MVP
@@ -172,3 +172,5 @@ ADR-0025 preparation adds explicit AUD shared/isolated/offline test enlistment a
 ADR-0025 fixture wiring continuation: shared test-only composition captures the explicit profile and supplies actual owner factories/adapters. Initializer, HTTP and injected-fault paths are being retargeted without changing business assertions or default/runtime target rules. No database operations were performed; full native/isolated fixture wiring and selected-target integration evidence remain pending.
 
 T12.3c-2 (2026-11-17): `TenantMembershipService` accepts an optional `IAuthorityFence` (default `Inactive`, no behavior change). With the enforced fence its four writers lock the installation fence on their own root before any subject or grant read (the online subject check now runs under the fence) and advance the epoch once per committed membership, grant or tenant-status change; replay, denial and conflict leave it, and a fence failure is `unavailable`. See FEAT-IAM-001 and the [12.3c scope](../../../engineering/t12-3c-writer-coverage-scope.vi.md).
+
+Dependency patch sync (2026-12-25): aligned EF Core package pins and lockfiles from `10.0.11` to `10.0.16` to remediate `NU1902`/`NU1903` Identity advisories across the solution; no tenant membership or assignment behavior change.

@@ -2,7 +2,7 @@
 id: ENG-TRACE
 status: proposed
 owner: unassigned
-last_reviewed: 2026-11-12
+last_reviewed: 2026-12-25
 ---
 
 # Requirements ↔ Module ↔ Feature ↔ Code ↔ Tests
@@ -880,6 +880,10 @@ FEAT-SEC-001 / FEAT-APR-001 / FEAT-APR-002 / FEAT-REL-001 / FEAT-WFL-001 / FEAT-
 ## 12.3d-1 pinned permits and the offline service CLI — 2026-11-27
 
 FEAT-IAM-001 / FEAT-WFL-001 → Worker Authority v1 §Service identity and internal listener + accepted [12.3d scope](t12-3d-internal-permit-scope.vi.md) (D3, D6, D7) → `iam-workflow-authority-v3.sql` (pinned `issue_permit`, `KD024`, `kordra_iam_service_admin`), `WorkflowAuthorityFunctionPort`, `WorkflowPermitIssuer`, `ServiceManifestDocument`, `ServiceCertificatePin`, `OfflineServiceCoordinator`, `IamServiceManifestWriter`, `LocalServiceCommand`, `AuthorityWriterRegistry` (`iam.service-cli`) → `OwnerFunctionV3ArtifactTests`, `ServiceManifestCommandTests`, `AuthorityFenceTests` (offline), `AuthorityFenceServiceCliDatabaseTests` (operation-gated) and the 12.3b/12.3c PostgreSQL tests on v3. Evidence state: implemented, inactive by default; the service CLI race test and the 12.3b/12.3c PostgreSQL tests on v3 passed on the owner-approved disposable batches (`73d85a2`, cleanup verified; the first packet set stopped before any test on a private-runner role-count defect); full AMR gate passed on `73d85a2` (2,505 passed / 0 failed / 34 expected operation-gated skips).
+
+## Project review remediation (`fix/review-remediation`) — 2026-12-25
+
+FEAT-IAM-001 / FEAT-IAM-002 / FEAT-WFL-001 / FEAT-INV-001 / FEAT-AMR-001 / FEAT-CLIENTS-001 (+ EF `10.0.16` pin alignment across owner projects) → accepted Worker Authority v1, authority/admission v1, ADR-0012/0017/0022 and 12.3c D1/D2 → aligned Identity & EF Core pins/lockfiles from `10.0.11` to `10.0.16` (`ArchitectureTests.cs`); fixed `iam_workflow.advance_floor` (`KD008` on `> 1s` server/caller clock regression) and `apply_service_manifest` (forbid `retire` downgrading `revoked`, reject no-op retire/revoke, allow per-generation `login_name` on re-bootstrap; manifest SHA-256 `f6059c250723318ad47f5253c3bc2fd785baccc4fea8b0cdfcd6fadcc0747ac8`); moved `LocalAuthenticationService.InitializeBootAsync` floor adoption after `AcquireFenceAsync` and gated `DisableOfflineAsync` epoch advance on actual state change; switched `WorkflowReauthorizationTransaction`, `WorkflowCancellationTransaction`, `WorkflowReconciliationTransaction` to `AcquireWriteAsync` (`DRIFT-T12-002`) with atomic monotonic `StageMonotonicClockFloorAsync` across all four WFL coordinators; added `ZeroMemory` buffer scrub and post-connect endpoint check to `NomadReadOnlyTransport` (+ OpenAPI source pin refresh); excluded `.claude` from `doccheck.py`/`amr.py`/`.gitignore` and removed obsolete `.claude/worktrees/project-review-718b49`. Evidence: offline unit, tooling, architecture, SQL artifact and writer-gate regression suites (operation-gated disposable PostgreSQL re-verification pending owner approval).
 
 ## 12.3d-2 internal mTLS admission listener, permit RPC and worker client — 2026-11-27
 

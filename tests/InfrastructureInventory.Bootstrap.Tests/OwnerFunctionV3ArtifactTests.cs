@@ -107,6 +107,22 @@ public sealed class OwnerFunctionV3ArtifactTests
     }
 
     [Fact]
+    public void V3AdvanceFloorAndServiceManifestPreserveReviewRemediationInvariants()
+    {
+        var sql = OwnerFunctionPoc.Sql(Iam);
+        var floorFn = Regex.Match(sql, @"CREATE FUNCTION iam_workflow\.advance_floor\(.*?\$fn\$;", RegexOptions.Singleline).Value;
+        Assert.Contains("FOR UPDATE", floorFn);
+        Assert.Contains("IF v_existing > v_now + interval '1 second' OR v_existing > p_admitted_utc + interval '1 second' THEN", floorFn);
+        Assert.Contains("ERRCODE = 'KD008'", floorFn);
+
+        var manifestFn = Regex.Match(sql, @"CREATE FUNCTION iam_workflow\.apply_service_manifest\(.*?\$fn\$;", RegexOptions.Singleline).Value;
+        Assert.Contains("login_name = p_login_name", manifestFn);
+        Assert.Contains("ELSIF p_kind = 'retire' THEN", manifestFn);
+        Assert.Contains("IF v_service.status <> 'active' THEN", manifestFn);
+        Assert.Contains("IF v_service.status = 'revoked' THEN", manifestFn);
+    }
+
+    [Fact]
     public void WorkflowFunctionsNowRequireTheV3Baseline()
     {
         using var manifest = JsonDocument.Parse(OwnerFunctionPoc.Manifest("wfl-owner-functions-v2"));

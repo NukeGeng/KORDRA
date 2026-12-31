@@ -2,7 +2,7 @@
 id: FEAT-IAM-001
 status: proposed
 owner: unassigned
-last_reviewed: 2026-11-12
+last_reviewed: 2026-12-25
 module_id: MOD-IAM
 feature_id: FEAT-IAM-001
 phase: MVP
@@ -680,6 +680,11 @@ Accepted design: [12.3c scope](../../../engineering/t12-3c-writer-coverage-scope
 ## T12.3d-1 pinned permits and the offline service CLI — 2026-11-27
 
 Accepted design: [12.3d scope](../../../engineering/t12-3d-internal-permit-scope.vi.md) (D1–D11; first of two PRs). IAM artifact `iam-workflow-authority-v3.sql` replaces the never-deployed v2: `issue_permit` takes the SPKI SHA-256 of the authenticated worker certificate, stores it on the permit and, after locking the fence, requires a pin of the service's current generation that is valid at `clock_timestamp()` and not retired (`KD024 pin_not_current`). An exact replay must present the same pin, and no unpinned variant remains. `apply_service_manifest` is granted only to the NOLOGIN role `kordra_iam_service_admin` (D7), which provisioning grants to the offline admin login. The offline `service inspect|apply|spki` command (`OfflineServiceCoordinator`, through IAM's `IamServiceManifestWriter`, so the Host never composes the function port) applies bootstrap, rotate, retire and revoke manifests under the writer gate: the IAM function locks the fence and advances the epoch, trusted time is read after it, and the AUD intent (`iam.service-manifest`, installation scope) and clock floor commit on the same root. The writer registry records it as `iam.service-cli` with its race scenario. Inactive by default: no route, listener, DI registration or role is created. Evidence: offline `OwnerFunctionV3ArtifactTests`, `ServiceManifestCommandTests` and `AuthorityFenceTests`; operation-gated `AuthorityFenceServiceCliDatabaseTests` plus the 12.3b and 12.3c PostgreSQL tests re-run on v3 passed on the owner-approved disposable batches (`73d85a2`, cleanup verified); full AMR gate passed on `73d85a2`.
+
+### Review remediation (2026-12-25)
+
+- `iam-workflow-authority-v2.sql` (manifest SHA-256 updated to `f6059c250723318ad47f5253c3bc2fd785baccc4fea8b0cdfcd6fadcc0747ac8`): `iam_workflow.advance_floor` now locks the persisted floor row and rejects (`KD008`) when server `clock_timestamp()` or caller `p_admitted_utc` lags `> 1s` behind `admitted_utc` instead of silently masking regression with `GREATEST(...)`; `iam_workflow.apply_service_manifest` now forbids `retire` from downgrading a `revoked` service or bumping epoch on no-op retire/revoke, and allows a re-bootstrapped next generation to bind a new `login_name` per Worker Authority v1. Verified offline via `OwnerFunctionV2ArtifactTests`; disposable PostgreSQL re-verification remains operation-gated.
+- Shared `ArchitectureTests.cs` package pin matrix aligned from `10.0.11` to `10.0.16` to resolve `NU1902`/`NU1903` Identity advisories with zero warnings under locked restore.
 
 ## T12.3d-2 internal mTLS admission listener and permit RPC — 2026-11-27
 
