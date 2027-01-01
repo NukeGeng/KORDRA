@@ -63,13 +63,39 @@ public sealed class WorkerCustodyLock : IDisposable
         }
     }
 
+    private static readonly HashSet<string> AllowedStickySystemRoots = new(StringComparer.Ordinal)
+    {
+        "/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"
+    };
+
     internal static void EnsurePrivateDirectory(string directoryPath)
     {
         if (OperatingSystem.IsWindows()) return;
+        var dir = new DirectoryInfo(System.IO.Path.GetFullPath(directoryPath));
+        if (!dir.Exists || dir.LinkTarget is not null || (dir.Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidOperationException("ControlWorker lock directory missing or is a symlink.");
         const UnixFileMode shared = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
             UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-        if ((File.GetUnixFileMode(directoryPath) & shared) != 0)
+        if ((File.GetUnixFileMode(dir.FullName) & shared) != 0)
             throw new InvalidOperationException("ControlWorker lock directory must be private to the current user (0700).");
+
+        // Reject any symlink or group/other-writable ancestor directory (except root-owned OS sticky temp roots)
+        // so another local account cannot rename the private lock directory and plant a replacement inode.
+        const UnixFileMode writableByOthers = UnixFileMode.GroupWrite | UnixFileMode.OtherWrite;
+        for (var parent = dir.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (parent.LinkTarget is not null || (parent.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("ControlWorker lock path traverses a symlink.");
+            var mode = File.GetUnixFileMode(parent.FullName);
+            if ((mode & writableByOthers) != 0)
+            {
+                var normalized = parent.FullName.TrimEnd('/');
+                var isTrustedStickyRoot = (mode & UnixFileMode.StickyBit) != 0 &&
+                    AllowedStickySystemRoots.Contains(normalized);
+                if (!isTrustedStickyRoot)
+                    throw new InvalidOperationException("ControlWorker lock directory has a group- or world-writable ancestor.");
+            }
+        }
     }
 
     public void RequireHeld()
@@ -213,6 +239,39 @@ public sealed class WorkerCustodyCoordinator
     public bool HasUnresolvedUnknown { get { lock (_gate) return _unresolvedUnknownOperationId is not null; } }
     public int QueuedReceives { get { lock (_gate) return _queuedReceives; } }
     public int InFlightOperations { get { lock (_gate) return _inFlight; } }
+
+    /// <summary>
+    /// Write-ahead custody marker persisted immediately before <c>root.CommitAsync</c> enters the ambiguous commit
+    /// window so a crash or <c>SIGKILL</c> mid-commit leaves the installation fail-closed on restart until reconciled.
+    /// </summary>
+    public void BeginAmbiguousCommit(Guid operationId)
+    {
+        if (operationId == Guid.Empty) throw new ArgumentException("Operation ID required.", nameof(operationId));
+        lock (_gate)
+        {
+            if (_unresolvedUnknownOperationId is not null)
+                throw new InvalidOperationException("ControlWorker custody already has an unresolved Unknown operation.");
+            if (_unknownMarkerPath is not null)
+                WorkerUnknownCustodyStore.Persist(_unknownMarkerPath, InstallationId, operationId, BootId, CustodyEpoch, DateTimeOffset.UtcNow);
+            _unresolvedUnknownOperationId = operationId;
+        }
+    }
+
+    /// <summary>
+    /// Clears the write-ahead in-flight commit marker ONLY after <c>root.CommitAsync</c> returns a definitive committed
+    /// outcome. Disk deletion runs before clearing the in-memory latch so memory and disk never diverge.
+    /// </summary>
+    public void CompleteConfirmedCommit(Guid operationId)
+    {
+        if (operationId == Guid.Empty) throw new ArgumentException("Operation ID required.", nameof(operationId));
+        lock (_gate)
+        {
+            if (_unresolvedUnknownOperationId != operationId) return;
+            if (_unknownMarkerPath is not null)
+                WorkerUnknownCustodyStore.ClearAfterStoppedReconciliation(_unknownMarkerPath);
+            _unresolvedUnknownOperationId = null;
+        }
+    }
 
     public void MarkUnknownCommit(Guid operationId)
     {

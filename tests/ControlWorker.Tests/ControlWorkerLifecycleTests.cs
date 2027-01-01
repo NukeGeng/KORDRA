@@ -196,6 +196,15 @@ public sealed class ControlWorkerLifecycleTests
                 {
                     File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
                 }
+
+                // Private 0700 lock directory nested inside a non-sticky group-writable ancestor must also be rejected.
+                var writableAncestor = Path.Combine(dir, "shared-parent");
+                var nestedPrivate = Path.Combine(writableAncestor, "private-lock-dir");
+                Directory.CreateDirectory(nestedPrivate);
+                File.SetUnixFileMode(writableAncestor, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                    UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute);
+                File.SetUnixFileMode(nestedPrivate, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                Assert.Throws<InvalidOperationException>(() => WorkerCustodyLock.Acquire(Path.Combine(nestedPrivate, "worker.lock")));
             }
         }
         finally
@@ -286,7 +295,7 @@ public sealed class ControlWorkerLifecycleTests
                 var admission = new StubAdmission { Ready = true, Next = new("issued", permitId, 1, 5, Now.AddSeconds(2), null) };
                 var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var release = new TaskCompletionSource<WorkerTransitionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-                var root = new StubRoot { OnExecute = () => { started.TrySetResult(); return release.Task; } };
+                var root = new StubRoot { OnExecute = _ => { started.TrySetResult(); return release.Task; } };
                 var executor = new WorkerTransitionExecutor(custody, admission, root,
                     (_, _) => Task.FromResult(new WorkerReadinessReport(true, [])), () => Now);
 
@@ -323,6 +332,44 @@ public sealed class ControlWorkerLifecycleTests
                 var reconciled = new WorkerCustodyCoordinator(Installation, Guid.NewGuid(), custodyEpoch: 3,
                     unknownMarkerPath: restartedLock.UnknownMarkerPath);
                 Assert.False(reconciled.HasUnresolvedUnknown);
+
+                // Write-ahead pre-commit marker: if a crash/SIGKILL interrupts commit after onBeforeCommit, marker is ALREADY on disk;
+                // if CommitAsync succeeds cleanly, the in-flight marker is cleared automatically.
+                var admission = new StubAdmission { Ready = true, Next = new("issued", Guid.NewGuid(), 1, 6, Now.AddSeconds(2), null) };
+                var markerSeenBeforeCommit = false;
+                var okRoot = new StubRoot
+                {
+                    OnExecute = beforeCommit =>
+                    {
+                        beforeCommit?.Invoke();
+                        markerSeenBeforeCommit = File.Exists(restartedLock.UnknownMarkerPath);
+                        return Task.FromResult(new WorkerTransitionResult(WorkerTransitionStatus.Committed, 2));
+                    }
+                };
+                var okExec = new WorkerTransitionExecutor(reconciled, admission, okRoot,
+                    (_, _) => Task.FromResult(new WorkerReadinessReport(true, [])), () => Now);
+                Assert.Equal(WorkerTransitionStatus.Committed, (await okExec.ExecuteAsync(WorkItem())).Status);
+                Assert.True(markerSeenBeforeCommit);
+                Assert.False(File.Exists(restartedLock.UnknownMarkerPath));
+                Assert.False(reconciled.HasUnresolvedUnknown);
+
+                var crashItem = WorkItem();
+                var crashRoot = new StubRoot
+                {
+                    OnExecute = beforeCommit =>
+                    {
+                        beforeCommit?.Invoke();
+                        throw new IOException("Simulated abrupt kill during CommitAsync.");
+                    }
+                };
+                var crashExec = new WorkerTransitionExecutor(reconciled, admission, crashRoot,
+                    (_, _) => Task.FromResult(new WorkerReadinessReport(true, [])), () => Now);
+                await Assert.ThrowsAsync<IOException>(() => crashExec.ExecuteAsync(crashItem));
+                Assert.True(File.Exists(restartedLock.UnknownMarkerPath));
+                var afterCrash = new WorkerCustodyCoordinator(Installation, Guid.NewGuid(), custodyEpoch: 4,
+                    unknownMarkerPath: restartedLock.UnknownMarkerPath);
+                Assert.True(afterCrash.HasUnresolvedUnknown);
+                Assert.Equal(crashItem.OperationId, afterCrash.UnresolvedUnknownOperationId);
             }
         }
         finally
@@ -394,12 +441,12 @@ public sealed class ControlWorkerLifecycleTests
     private sealed class StubRoot : IWorkerTransitionRootExecutor
     {
         public int Calls { get; private set; }
-        public Func<Task<WorkerTransitionResult>>? OnExecute { get; set; }
+        public Func<Action?, Task<WorkerTransitionResult>>? OnExecute { get; set; }
         public Task<WorkerTransitionResult> ExecuteOnRootAsync(WorkerTransitionWorkItem item, Guid permitId, Guid bootId,
-            long custodyEpoch, DateTimeOffset admittedUtc, CancellationToken ct)
+            long custodyEpoch, DateTimeOffset admittedUtc, CancellationToken ct, Action? onBeforeCommit = null)
         {
             Calls++;
-            return OnExecute is not null ? OnExecute() : Task.FromResult(new WorkerTransitionResult(WorkerTransitionStatus.Committed, item.ExpectedVersion + 1));
+            return OnExecute is not null ? OnExecute(onBeforeCommit) : Task.FromResult(new WorkerTransitionResult(WorkerTransitionStatus.Committed, item.ExpectedVersion + 1));
         }
     }
 }

@@ -226,14 +226,23 @@ public sealed class WorkflowHttpEndpointTests
             Assert.Equal(expectedAllowed, idempRegex.IsMatch(ch));
         }
 
-        // Verify LowercaseUuid and StrongWorkflowEtag reject nil UUIDs while accepting valid lowercase UUIDs.
+        // Verify LowercaseUuid and StrongWorkflowEtag reject nil UUIDs and enforce exact 1 <= version < long.MaxValue bounds.
         var uuidRegex = new System.Text.RegularExpressions.Regex(schemas.GetProperty("LowercaseUuid").GetProperty("pattern").GetString()!);
         var etagRegex = new System.Text.RegularExpressions.Regex(schemas.GetProperty("StrongWorkflowEtag").GetProperty("pattern").GetString()!);
         var validId = Guid.NewGuid().ToString("D");
         Assert.Matches(uuidRegex, validId);
         Assert.DoesNotMatch(uuidRegex, Guid.Empty.ToString("D"));
         Assert.Matches(etagRegex, WorkflowEtag.Format(Guid.Parse(validId), 1));
+        Assert.Matches(etagRegex, WorkflowEtag.Format(Guid.Parse(validId), 999999999999999999L));
+        Assert.Matches(etagRegex, WorkflowEtag.Format(Guid.Parse(validId), 8999999999999999999L));
+        Assert.Matches(etagRegex, WorkflowEtag.Format(Guid.Parse(validId), long.MaxValue - 1));
         Assert.DoesNotMatch(etagRegex, WorkflowEtag.Format(Guid.Empty, 1));
+        Assert.DoesNotMatch(etagRegex, $"\"wfl-v1:{validId}:0\"");
+        Assert.DoesNotMatch(etagRegex, $"\"wfl-v1:{validId}:01\"");
+        Assert.DoesNotMatch(etagRegex, $"\"wfl-v1:{validId}:{long.MaxValue}\"");
+        Assert.DoesNotMatch(etagRegex, $"\"wfl-v1:{validId}:9223372036854775808\"");
+        Assert.DoesNotMatch(etagRegex, $"\"wfl-v1:{validId}:9999999999999999999\"");
+        Assert.DoesNotMatch(etagRegex, $"\"wfl-v1:{validId}:10000000000000000000\"");
     }
 
     [Fact]
