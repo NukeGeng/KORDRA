@@ -452,6 +452,12 @@ BEGIN
             AND v_prior.specification_hash = p_specification_hash AND v_prior.template_hash = p_template_hash
             AND v_prior.transition_kind = p_transition_kind AND v_prior.boot_id = p_boot_id
             AND v_prior.custody_epoch = p_custody_epoch AND v_prior.spki_sha256 = p_spki_sha256 THEN
+            IF v_prior.authority_epoch <> v_epoch THEN
+                RAISE EXCEPTION USING ERRCODE = 'KD005', MESSAGE = 'authority_not_current';
+            END IF;
+            IF v_now >= v_prior.expires_at THEN
+                RAISE EXCEPTION USING ERRCODE = 'KD006', MESSAGE = 'authority_expired';
+            END IF;
             permit_id := v_prior.permit_id; attempt := v_prior.attempt; authority_epoch := v_prior.authority_epoch;
             issued_at := v_prior.issued_at; expires_at := v_prior.expires_at; duplicate := true;
             RETURN;
