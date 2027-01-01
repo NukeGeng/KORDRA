@@ -2,7 +2,7 @@
 id: FEAT-SEC-001
 status: proposed
 owner: NukeGeng
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-31
 module_id: MOD-SEC
 feature_id: FEAT-SEC-001
 phase: MVP
@@ -256,3 +256,5 @@ T12.3c-3 (2026-11-18): `OfflineCredentialCoordinator` accepts an optional `IAuth
 T12.3d-1 (2026-11-27): `AuthorityWriterRegistry` adds `iam.service-cli` (the offline service CLI, with its race scenario) and `Program.cs` adds the offline `service` command ([12.3d scope](../../../engineering/t12-3d-internal-permit-scope.vi.md)). No SEC behavior change; `sec.registry-binding` stays registered without a race scenario.
 
 Dependency patch sync (2026-12-25): aligned EF Core package pins and lockfiles from `10.0.11` to `10.0.16` to remediate `NU1902`/`NU1903` Identity advisories across the solution; no credential boundary behavior or `sec.registry-binding` activation-guard change.
+
+T12.3c blocker closure (2026-12-31): per owner decision on `PR37-SEC-REGISTRY-FENCE-001`, `OfflineRegistryCredentialCoordinator` accepts an optional `IAuthorityFence` (default `Inactive` for direct unit/pre-activation construction), locks the fence on its IAM root before tenant/project/binding reads, reads trusted time after the wait and advances the authority epoch once per committed bind, rotate or revoke (`"sec.registry-binding"`). Exact replay returns before the root begins and takes no fence. PR #42 review remediation (`2027-01-01`): the supported CLI entry point `LocalRegistryCredentialCommand` (`Kordra.Api registry-credential inspect|apply`) now constructs the coordinator via `CreateCoordinator(...)` with `new PostgresAuthorityFence(installationId)` (`AuthorityFenceMode.Enforced`), failing closed if the authority fence or active `api`-kind offline admin service is absent so active worker permits can never outlive a registry binding change. `AuthorityWriterRegistry` binds `sec.registry-binding` to its `"sec.registry-binding"` race scenario in `AuthorityFenceRemainingWriterDatabaseTests` (operation-gated PostgreSQL batch pending owner approval).

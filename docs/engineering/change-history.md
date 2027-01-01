@@ -923,3 +923,10 @@ Owner-approved design ([12.3d scope](t12-3d-internal-permit-scope.vi.md), second
 - **Inactive:** no runtime composition builds any of this, and a guard test forbids it.
 
 No ADR or contract content change.
+
+## FEAT-SEC-001 / FEAT-IAM-001 — Close 12.3c activation blockers (`sec.registry-binding` & D6 restore) — 2026-12-31
+
+Per owner decisions on `2026-12-31` ([12.3c scope](t12-3c-writer-coverage-scope.vi.md), [backup-restore-runbook.md](../operations/backup-restore-runbook.md)):
+- `OfflineRegistryCredentialCoordinator` now locks `IAuthorityFence` (default `Inactive`) before tenant/project/binding reads and advances the installation authority epoch once per committed bind/rotate/revoke (`sec.registry-binding`), with exact replays answered before the root begins. Added offline `AuthorityFenceTests` assertions and the operation-gated `"sec.registry-binding"` PostgreSQL race scenario in `AuthorityFenceRemainingWriterDatabaseTests`.
+- Accepted the D6 `installation.restore` offline epoch-advance runbook step (`Kordra.Api service inspect|apply` with API and Worker stopped before restart) and marked `installation.restore` `RunbookStepAccepted = true` in `AuthorityWriterRegistry.Operations`.
+- `AuthorityWriterRegistry.RequireEnforcedCoverage()` now passes; runtime activation remains gated on 12.3e/f and owner-approved PostgreSQL batches.
