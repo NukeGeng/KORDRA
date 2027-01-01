@@ -2,7 +2,7 @@
 id: FEAT-INV-001
 status: proposed
 owner: NukeGeng
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-31
 module_id: MOD-INV
 feature_id: FEAT-INV-001
 phase: MVP
@@ -391,3 +391,5 @@ T12.3c-2 (2026-11-17): target registration and lifecycle commands through `Catal
 T12.3d-1 (2026-11-27): `Program.cs` adds the offline `service inspect|apply|spki` command, and the bootstrap test project copies the IAM v3 fixture ([12.3d scope](../../../engineering/t12-3d-internal-permit-scope.vi.md)); no INV behavior change.
 
 Review remediation (2026-12-25): `NomadReadOnlyTransport` now zeroes read buffers and `MemoryStream` backing storage in `finally` and verifies post-connect `socket.RemoteEndPoint` against the pinned origin/IP allowlist (matching `KubernetesReadOnlyTransport` and `RegistryReadOnlyTransport`); `docs/contracts/openapi/nomad-workloads-v1.openapi.json` source pin refreshed with zero wire change. Shared EF Core package pins and lockfiles aligned to `10.0.16`.
+
+T12.3e (2026-12-31): `Kordra.slnx` and `ArchitectureTests.cs` add `Kordra.ControlWorker` and `ControlWorker.Tests` with zero INV/provider references; no INV behavior change.

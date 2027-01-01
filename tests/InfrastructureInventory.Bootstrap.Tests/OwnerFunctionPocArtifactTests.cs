@@ -178,10 +178,13 @@ public sealed class OwnerFunctionPocArtifactTests
     [Fact]
     public void OwnerFunctionAdaptersAreOnlyUsedByInactiveHostCompositionAndNeverRegistered()
     {
-        // 12.3b: the Host may compose the owner function ports only in these inactive workflow composition files.
+        // 12.3b: Kordra.Api may compose only the IAM permit/delegation ports in these inactive composition files.
         // 12.3d-2 adds the inactive internal permit root (D5), the only caller of the issuer outside tests.
-        var allowed = new[] { "WorkflowRootTransaction.cs", "IamWorkflowDelegationReissuer.cs", "WorkflowPermitIssuer.cs",
+        // 12.3e adds Kordra.ControlWorker's isolated WorkerTransitionExecutor (the sole host caller of worker-side
+        // WFL/AUD function ports; Kordra.Api still never calls WorkflowTransitionFunctionPort or AuditBoundAppendFunctionPort).
+        var apiAllowed = new[] { "WorkflowRootTransaction.cs", "IamWorkflowDelegationReissuer.cs", "WorkflowPermitIssuer.cs",
             "WorkflowDelegationAuthority.cs", "WorkflowPermitAdmissionTransaction.cs" };
+        var workerAllowed = new[] { "WorkerTransitionExecutor.cs" };
         var host = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Host"));
         Assert.True(Directory.Exists(host));
         foreach (var file in Directory.EnumerateFiles(host, "*.cs", SearchOption.AllDirectories)
@@ -189,10 +192,14 @@ public sealed class OwnerFunctionPocArtifactTests
                                  !x.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")))
         {
             var text = File.ReadAllText(file);
+            var isWorkerFile = file.Contains($"{Path.DirectorySeparatorChar}Kordra.ControlWorker{Path.DirectorySeparatorChar}");
             foreach (var type in new[] { nameof(WorkflowAuthorityFunctionPort), nameof(WorkflowTransitionFunctionPort),
                          nameof(AuditBoundAppendFunctionPort), "WorkflowPermitIssuer", "IamWorkflowDelegationReissuer" })
             {
-                if (allowed.Contains(Path.GetFileName(file))) continue;
+                if (!isWorkerFile && apiAllowed.Contains(Path.GetFileName(file))) continue;
+                if (isWorkerFile && workerAllowed.Contains(Path.GetFileName(file)) &&
+                    type is nameof(WorkflowAuthorityFunctionPort) or nameof(WorkflowTransitionFunctionPort) or nameof(AuditBoundAppendFunctionPort))
+                    continue;
                 Assert.DoesNotContain(type, text);
             }
             Assert.DoesNotMatch(new Regex(@"Add(Singleton|Scoped|Transient)<[^>]*(FunctionPort|PermitIssuer|DelegationReissuer|PermitAdmission)"), text);
@@ -206,10 +213,11 @@ public sealed class OwnerFunctionPocArtifactTests
             if (Path.GetFileName(file) != "OfflineServiceCoordinator.cs") Assert.DoesNotContain("IamServiceManifestWriter", text);
             Assert.DoesNotMatch(new Regex(@"Add(Singleton|Scoped|Transient)<[^>]*ServiceManifestWriter"), text);
         }
-        Assert.DoesNotContain(nameof(WorkflowTransitionFunctionPort), string.Concat(allowed.Select(name =>
-            Directory.EnumerateFiles(host, name, SearchOption.AllDirectories).Select(File.ReadAllText).FirstOrDefault() ?? "")));
-        Assert.DoesNotContain(nameof(AuditBoundAppendFunctionPort), string.Concat(allowed.Select(name =>
-            Directory.EnumerateFiles(host, name, SearchOption.AllDirectories).Select(File.ReadAllText).FirstOrDefault() ?? "")));
+        var apiRoot = Path.Combine(host, "Kordra.Api");
+        Assert.DoesNotContain(nameof(WorkflowTransitionFunctionPort), string.Concat(apiAllowed.Select(name =>
+            Directory.EnumerateFiles(apiRoot, name, SearchOption.AllDirectories).Select(File.ReadAllText).FirstOrDefault() ?? "")));
+        Assert.DoesNotContain(nameof(AuditBoundAppendFunctionPort), string.Concat(apiAllowed.Select(name =>
+            Directory.EnumerateFiles(apiRoot, name, SearchOption.AllDirectories).Select(File.ReadAllText).FirstOrDefault() ?? "")));
     }
 
     private static string Strip(string sql) => string.Join("\n", sql.Split('\n').Where(x => !x.TrimStart().StartsWith("--", StringComparison.Ordinal)));

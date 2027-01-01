@@ -1,14 +1,14 @@
 ---
 id: LAYOUT-SRC-HOST-KORDRA-CONTROLWORKER
-status: proposed
-owner: engineering-maintainers
-last_reviewed: 2026-10-18
+status: implemented
+owner: NukeGeng
+last_reviewed: 2026-12-31
 ---
 
 # src/Host/Kordra.ControlWorker
 
-Reserved folder requested by the maintainer after ADR-0010 bootstrap validation. This README tracks the directory in Git; no project, package, implementation or deployment is provided here.
+Independent ControlWorker executable for **T12.3e** ([ADR-0022](../../../docs/decisions/0022-controlworker-authority.md), [Worker Authority v1](../../../docs/contracts/worker-authority-v1.md), [FEAT-WFL-001](../../../docs/features/workflow-orchestration/features/durable-workflow.md)).
 
-Engineering maintainers reserve this location; product ownership and contracts must be established by an approved feature before source is added.
-
-See [current folder framework](../../../docs/engineering/repository-folder-framework.md) for implemented paths and exceptions. The [source architecture ADR-0009](../../../docs/decisions/0009-source-architecture.md) remains proposed; this reservation does not accept its technology, trust boundaries or integrations. Add source only for an approved, mapped feature with applicable tests and review.
+- **Explicit opt-in only:** `--check-manifest <private-manifest>` validates private manifest/credential/schema pins offline; `--run <private-manifest> --enable-pilot-worker` runs the single-active-holder custody loop with `SIGTERM` drain (`<= 10 s`). Running without flags prints usage and exits `2`.
+- **Strict isolation:** References only `BuildingBlocks.Security`, `IdentityAccess` (owner function ports only), `AuditCompliance` (bound append port only), `Messaging` (`CAP01` reservation ledger) and `WorkflowOrchestration`. Contains **zero** `Kordra.Api`, `ConnectionManagement`, `InfrastructureInventory`, Keychain or external provider dependencies (enforced by `ArchitectureTests` and `OwnerFunctionPocArtifactTests`).
+- **Fail-closed authority:** Requests short-lived permits over internal mTLS (`WorkflowAdmissionClient`) outside any DB transaction; executes fence → `consume_permit` → `wfl.stage_transition` → `aud_append_bound_intent` → `advance_floor` on one `READ COMMITTED` root under a 2 s monotonic budget; latches custody closed permanently on `Unknown` commit. Live PostgreSQL and two-process activation remain separately gated.

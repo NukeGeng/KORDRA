@@ -276,6 +276,7 @@ public sealed class InternalAdmissionListenerTests
         var endpoint = new Uri(app.Urls.Single());
         using (var client = new WorkflowAdmissionClient(WorkerCredentialFile.Load(pki.WriteWorkerCredential(endpoint)), () => DateTimeOffset.UtcNow))
         {
+            Assert.True(await client.CheckReadyAsync());
             var denied = await client.AdmitAsync(Call());
             Assert.Equal(("denied", "pin_not_current"), (denied.Status, denied.ReasonCode));
             var unavailable = await client.AdmitAsync(Call());
@@ -284,11 +285,15 @@ public sealed class InternalAdmissionListenerTests
         // Another server key (wrong pin) and a closed port both fail closed before any request is sent.
         using (var wrongPin = new WorkflowAdmissionClient(WorkerCredentialFile.Load(pki.WriteWorkerCredential(endpoint,
             serverPin: new string('0', 64), name: "wrong-pin.json")), () => DateTimeOffset.UtcNow))
+        {
+            Assert.False(await wrongPin.CheckReadyAsync());
             Assert.Same(WorkflowAdmissionResponse.Unavailable, await wrongPin.AdmitAsync(Call()));
+        }
         Assert.Empty(reasons);
         await app.StopAsync();
         using var closed = new WorkflowAdmissionClient(WorkerCredentialFile.Load(pki.WriteWorkerCredential(endpoint, name: "closed.json")),
             () => DateTimeOffset.UtcNow);
+        Assert.False(await closed.CheckReadyAsync());
         Assert.Same(WorkflowAdmissionResponse.Unavailable, await closed.AdmitAsync(Call()));
     }
 

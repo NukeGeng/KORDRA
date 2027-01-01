@@ -2,7 +2,7 @@
 id: FEAT-IAM-001
 status: proposed
 owner: unassigned
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-31
 module_id: MOD-IAM
 feature_id: FEAT-IAM-001
 phase: MVP
@@ -729,3 +729,5 @@ Evidence:
 ## T12.3c blocker closure (`sec.registry-binding` & D6 restore) — 2026-12-31
 
 Per owner decision (`2026-12-31`), `OfflineRegistryCredentialCoordinator` (`sec.registry-binding`) now locks `IAuthorityFence` before reading owner facts and advances the epoch once per committed change, with its race scenario registered in `AuthorityWriterRegistry` and added to `AuthorityFenceRemainingWriterDatabaseTests` (operation-gated). PR #42 review remediation (`2027-01-01`): `LocalRegistryCredentialCommand` (`Kordra.Api registry-credential apply`) now wires `PostgresAuthorityFence(installationId)` (`AuthorityFenceMode.Enforced`, verified in `AuthorityFenceTests`), and [backup-restore-runbook.md](../../../operations/backup-restore-runbook.md) distinguishes pre-restore permits present in the snapshot (`KD005 epoch_changed`) from post-snapshot permits absent from the restored database (`KD003 permit_mismatch`). The D6 `installation.restore` offline epoch-advance runbook step is accepted (`RunbookStepAccepted = true`). `AuthorityWriterRegistry.RequireEnforcedCoverage()` now passes offline (`AuthorityFenceTests`); runtime activation remains gated by 12.3e/f and approved PostgreSQL batches.
+
+T12.3e (2026-12-31): `ArchitectureTests.cs`, `OwnerFunctionPocArtifactTests.cs` and `InternalAdmissionListenerTests.cs` add `Kordra.ControlWorker` (`WorkerTransitionExecutor` calling `WorkflowAuthorityFunctionPort` on the worker root and `WorkflowAdmissionClient.CheckReadyAsync` mTLS readiness verification); no IAM schema or policy change.

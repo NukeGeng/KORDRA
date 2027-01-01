@@ -261,3 +261,9 @@ The TLS floor is 1.2 with 1.3 preferred (owner decision of 2026-11-27).
 ## T12.3c blocker closure (`sec.registry-binding` & D6) — 2026-12-31
 
 Owner resolved both remaining `12.3c` activation blockers on `2026-12-31`: `OfflineRegistryCredentialCoordinator` (`sec.registry-binding`) participates in `IAuthorityFence` (default `Inactive`) with its `"sec.registry-binding"` race scenario added to `AuthorityFenceRemainingWriterDatabaseTests` (pending an owner-approved disposable batch), and D6 `installation.restore` offline epoch-advance procedure is accepted in [backup-restore-runbook.md](../operations/backup-restore-runbook.md). `AuthorityWriterRegistry.RequireEnforcedCoverage()` now passes offline (`AuthorityFenceTests`).
+
+## T12.3e ControlWorker executable and CAP01 admission ledger — 2026-12-31
+
+Offline evidence (`ControlWorker.Tests` 10/10 passed, `ArchitectureTests` & `OwnerFunctionPocArtifactTests` passed):
+- **CAP01 (`PublicationReservationLedgerTests`):** enforces 1,000 unsettled publication cap, 32 MiB serialized byte cap, duplicate same-key idempotency, hash-conflict rejection, Unknown budget retention without time expiry, exact settlement, additive non-destructive SQL/ACL and fail-closed `<= 5 s` storage-health freshness.
+- **ControlWorker (`ControlWorkerLifecycleTests`):** strict private manifest & remote `VerifyFull` TLS validation, exclusive OS single-active-holder lock, fail-closed readiness matrix, issuer-outage isolation (blocks business transitions while keeping read-only metadata heartbeat and due-timer inspection), permanent Unknown-commit custody latch, and bounded `<= 10 s` drain. Live PostgreSQL and two-process conformance remain gated on 12.3f and owner-approved batches.

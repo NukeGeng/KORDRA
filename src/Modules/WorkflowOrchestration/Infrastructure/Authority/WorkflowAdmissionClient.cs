@@ -33,6 +33,7 @@ public sealed record WorkflowAdmissionResponse(string Status, Guid? PermitId, in
 public sealed class WorkflowAdmissionClient : IDisposable
 {
     public const string AdmissionPath = "/internal/v1/workflow-admissions";
+    public const string ReadyPath = "/internal/v1/ready";
     private const int MaximumResponseBytes = 8 * 1024;
     private const string ServerAuth = "1.3.6.1.5.5.7.3.1";
     private const string TimeFormat = "yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'";
@@ -102,6 +103,45 @@ public sealed class WorkflowAdmissionClient : IDisposable
             AuthenticationException or SocketException)
         {
             return WorkflowAdmissionResponse.Unavailable;
+        }
+    }
+
+    /// <summary>Service-authenticated mTLS readiness check against <c>GET /internal/v1/ready</c>. Fails closed on any error.</summary>
+    public async Task<bool> CheckReadyAsync(CancellationToken ct = default)
+    {
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(Deadline);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(credential.Endpoint, ReadyPath))
+            {
+                Version = HttpVersion.Version11,
+                VersionPolicy = HttpVersionPolicy.RequestVersionExact
+            };
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
+            if ((int)response.StatusCode != 200 || response.Content.Headers.ContentLength is > MaximumResponseBytes ||
+                response.Content.Headers.ContentEncoding.Count != 0)
+                return false;
+            await using var stream = await response.Content.ReadAsStreamAsync(budget.Token);
+            var buffer = new byte[MaximumResponseBytes + 1];
+            var length = 0;
+            int read;
+            while ((read = await stream.ReadAsync(buffer.AsMemory(length), budget.Token)) > 0)
+            {
+                length += read;
+                if (length > MaximumResponseBytes) return false;
+            }
+            using var document = JsonDocument.Parse(buffer.AsMemory(0, length), new JsonDocumentOptions { MaxDepth = 2 });
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object &&
+                root.TryGetProperty("schemaVersion", out var version) && version.GetRawText() == "1" &&
+                root.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String &&
+                status.GetString() == "ready";
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException or
+            AuthenticationException or SocketException or JsonException)
+        {
+            return false;
         }
     }
 
