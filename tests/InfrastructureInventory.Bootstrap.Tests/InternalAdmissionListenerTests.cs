@@ -352,6 +352,49 @@ public sealed class InternalAdmissionListenerTests
             File.SetUnixFileMode(pki.Directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
+        // Ancestor validation: group-writable, world-writable (even sticky non-system), and symlink ancestors are all refused.
+        var ancestor = Directory.CreateDirectory(Path.Combine(pki.Directory.FullName, "ancestor"));
+        var privateChild = Directory.CreateDirectory(Path.Combine(ancestor.FullName, "private"));
+        File.SetUnixFileMode(privateChild.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var nestedWorker = Path.Combine(privateChild.FullName, "worker.json");
+        var nestedListener = Path.Combine(privateChild.FullName, "listener.json");
+        File.Copy(pki.WriteWorkerCredential(endpoint, name: "seed-worker.json"), nestedWorker);
+        File.Copy(pki.WriteListenerManifest(new IPEndPoint(IPAddress.Loopback, 7443), name: "seed-listener.json"), nestedListener);
+        File.SetUnixFileMode(nestedWorker, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.SetUnixFileMode(nestedListener, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+        const UnixFileMode ownerRwx = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        try
+        {
+            // Group-writable non-sticky ancestor -> rejected for both loaders.
+            File.SetUnixFileMode(ancestor.FullName, ownerRwx | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute);
+            Assert.Throws<InvalidOperationException>(() => WorkerCredentialFile.Load(nestedWorker));
+            Assert.Throws<InvalidOperationException>(() => InternalListenerManifest.Load(nestedListener));
+
+            // World-writable sticky non-system ancestor -> still rejected (only OS sticky roots like /tmp are exempt).
+            File.SetUnixFileMode(ancestor.FullName, ownerRwx | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
+                UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute | UnixFileMode.StickyBit);
+            Assert.Throws<InvalidOperationException>(() => WorkerCredentialFile.Load(nestedWorker));
+            Assert.Throws<InvalidOperationException>(() => InternalListenerManifest.Load(nestedListener));
+
+            // Symlink ancestor pointing to a tight 0755 ancestor -> rejected for both loaders.
+            File.SetUnixFileMode(ancestor.FullName, ownerRwx | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            var symlinkAncestor = Path.Combine(pki.Directory.FullName, "ancestor-link");
+            Directory.CreateSymbolicLink(symlinkAncestor, ancestor.FullName);
+            Assert.Throws<InvalidOperationException>(() => WorkerCredentialFile.Load(Path.Combine(symlinkAncestor, "private", "worker.json")));
+            Assert.Throws<InvalidOperationException>(() => InternalListenerManifest.Load(Path.Combine(symlinkAncestor, "private", "listener.json")));
+
+            // Tight non-symlink ancestor (0755) with 0700 parent and 0600 file -> accepted by both loaders.
+            var loadedCred = WorkerCredentialFile.Load(nestedWorker);
+            Assert.Equal(pki.InstallationId, loadedCred.InstallationId);
+            var loadedListener = InternalListenerManifest.Load(nestedListener);
+            Assert.Equal(pki.InstallationId, loadedListener.InstallationId);
+        }
+        finally
+        {
+            File.SetUnixFileMode(ancestor.FullName, ownerRwx);
+        }
+
         // A wildcard bind address is refused by the listener factory itself.
         var wildcard = InternalListenerManifest.Load(pki.WriteListenerManifest(new IPEndPoint(IPAddress.Any, 7443), name: "wildcard.json"));
         Assert.Throws<ArgumentException>(() => InternalAdmissionListener.Build(wildcard, new StubAdmission((_, _, _) =>

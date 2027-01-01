@@ -29,7 +29,8 @@ internal sealed class InternalAdmissionTestPki : IDisposable
         Server = Issue("CN=kordra-test-internal-api", ServerAuth, null, server: true);
         ServiceId = Guid.NewGuid();
         Worker = WorkerFor(ServiceId);
-        Directory = System.IO.Directory.CreateTempSubdirectory("kordra-internal-");
+        var tempRoot = OperatingSystem.IsMacOS() ? "/private/tmp" : Path.GetTempPath();
+        Directory = System.IO.Directory.CreateDirectory(Path.Combine(tempRoot, "kordra-internal-" + Guid.NewGuid().ToString("N")));
         File.SetUnixFileMode(Directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 

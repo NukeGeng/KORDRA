@@ -19,7 +19,8 @@ public sealed record WorkerCredential(Guid InstallationId, Guid ServiceId, Uri E
 /// <summary>
 /// 12.3d (D8) loader for the worker credential file, inactive (no worker host or DI registration yet; 12.3e). Before reading,
 /// the file must be a regular non-symlink file without group/other or execute permission bits, inside a non-symlink directory
-/// without group/other bits, so only the owning service account can read it. The file holds exactly <c>schemaVersion</c> 1,
+/// without group/other bits whose entire ancestor chain has no symlinks or group/other-writable non-system directories, so only
+/// the owning service account can read or replace it. The file holds exactly <c>schemaVersion</c> 1,
 /// <c>installationId</c>, <c>serviceId</c>, an <c>endpoint</c> <c>https://&lt;ip literal&gt;:&lt;port&gt;</c> with no path,
 /// the <c>serverSpkiSha256</c> pin, and the PEM <c>installationCaPem</c>, <c>clientCertificatePem</c> and
 /// <c>clientPrivateKeyPem</c>. Nothing is read from environment variables or arguments, and nothing is logged.
@@ -27,6 +28,10 @@ public sealed record WorkerCredential(Guid InstallationId, Guid ServiceId, Uri E
 public static class WorkerCredentialFile
 {
     public const int MaximumBytes = 64 * 1024;
+    private static readonly HashSet<string> AllowedStickySystemRoots = new(StringComparer.Ordinal)
+    {
+        "/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"
+    };
     private static readonly string[] Fields = ["schemaVersion", "installationId", "serviceId", "endpoint", "serverSpkiSha256",
         "installationCaPem", "clientCertificatePem", "clientPrivateKeyPem"];
 
@@ -87,16 +92,40 @@ public static class WorkerCredentialFile
     {
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("The worker credential file needs Unix file modes.");
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) throw Invalid();
-        var file = new FileInfo(path);
+        var file = new FileInfo(Path.GetFullPath(path));
         var directory = file.Directory ?? throw Invalid();
+        ValidateAncestors(directory);
         const UnixFileMode shared = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
             UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-        if (!file.Exists || file.LinkTarget is not null || !directory.Exists || directory.LinkTarget is not null ||
+        if (!file.Exists || file.LinkTarget is not null || (file.Attributes & FileAttributes.ReparsePoint) != 0 ||
+            !directory.Exists || directory.LinkTarget is not null || (directory.Attributes & FileAttributes.ReparsePoint) != 0 ||
             (File.GetUnixFileMode(directory.FullName) & shared) != 0 ||
             (File.GetUnixFileMode(file.FullName) & (shared | UnixFileMode.UserExecute)) != 0 ||
             file.Length is 0 or > MaximumBytes)
             throw new InvalidOperationException("The worker credential must be a private regular file.");
         return File.ReadAllBytes(file.FullName);
+    }
+
+    private static void ValidateAncestors(DirectoryInfo directory)
+    {
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("The worker credential file needs Unix file modes.");
+        // Reject any symlink or group/other-writable ancestor directory (except root-owned OS sticky temp roots)
+        // so another local account cannot rename the private directory and plant replacement endpoint or key material.
+        const UnixFileMode writableByOthers = UnixFileMode.GroupWrite | UnixFileMode.OtherWrite;
+        for (var parent = directory.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (!parent.Exists || parent.LinkTarget is not null || (parent.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("The worker credential path must not traverse a missing or symlink ancestor.");
+            var mode = File.GetUnixFileMode(parent.FullName);
+            if ((mode & writableByOthers) != 0)
+            {
+                var normalized = parent.FullName.TrimEnd('/');
+                var isTrustedStickyRoot = (mode & UnixFileMode.StickyBit) != 0 &&
+                    AllowedStickySystemRoots.Contains(normalized);
+                if (!isTrustedStickyRoot)
+                    throw new InvalidOperationException("The worker credential directory has a group- or world-writable ancestor.");
+            }
+        }
     }
 
     private static bool Id(string text, out Guid value) =>
