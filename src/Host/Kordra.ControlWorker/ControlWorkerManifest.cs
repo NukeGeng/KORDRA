@@ -189,16 +189,11 @@ public sealed record ControlWorkerManifest(
         var directory = file.Directory ?? throw Invalid();
         const UnixFileMode shared = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
             UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-        if (!file.Exists || file.LinkTarget is not null || !directory.Exists || directory.LinkTarget is not null ||
-            (File.GetUnixFileMode(directory.FullName) & shared) != 0 ||
+        WorkerCustodyLock.EnsurePrivateDirectory(directory.FullName);
+        if (!file.Exists || file.LinkTarget is not null ||
             (File.GetUnixFileMode(file.FullName) & (shared | UnixFileMode.UserExecute)) != 0 ||
             file.Length is 0 or > MaximumBytes || file.Length > maxBytes)
             throw new InvalidOperationException("ControlWorker file must be a private regular non-symlink file.");
-        for (var parent = directory; parent is not null; parent = parent.Parent)
-        {
-            if ((parent.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidOperationException("ControlWorker file path traverses a symlink.");
-        }
         return File.ReadAllBytes(file.FullName);
     }
 

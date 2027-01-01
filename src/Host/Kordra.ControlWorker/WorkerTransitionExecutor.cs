@@ -54,7 +54,7 @@ public sealed record WorkerTransitionResult(WorkerTransitionStatus Status, long 
 public interface IWorkerTransitionRootExecutor
 {
     Task<WorkerTransitionResult> ExecuteOnRootAsync(WorkerTransitionWorkItem item, Guid permitId, Guid bootId,
-        long custodyEpoch, DateTimeOffset admittedUtc, CancellationToken ct);
+        long custodyEpoch, DateTimeOffset admittedUtc, CancellationToken ct, Action? onBeforeCommit = null);
 }
 
 /// <summary>
@@ -99,12 +99,19 @@ public sealed class WorkerTransitionExecutor(
         if (permit.Status != "issued" || permit.PermitId is not { } permitId || permitId == Guid.Empty)
             return new(WorkerTransitionStatus.IssuerUnavailable, ReasonCode: permit.ReasonCode ?? "unavailable");
 
-        // Step 2: Single atomic root under monotonic 2 s budget.
+        // Step 2: Single atomic root under monotonic 2 s budget with write-ahead pre-commit custody marker.
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(RootBudget);
+        var commitWindowEntered = false;
         var result = await rootExecutor.ExecuteOnRootAsync(item, permitId, custody.BootId, custody.CustodyEpoch,
-            clock().ToUniversalTime(), budget.Token).ConfigureAwait(false);
-        if (result.Status == WorkerTransitionStatus.Unknown)
+            clock().ToUniversalTime(), budget.Token, () =>
+            {
+                custody.BeginAmbiguousCommit(item.OperationId);
+                commitWindowEntered = true;
+            }).ConfigureAwait(false);
+        if (commitWindowEntered && result.Status is WorkerTransitionStatus.Committed or WorkerTransitionStatus.Duplicate)
+            custody.CompleteConfirmedCommit(item.OperationId);
+        else if (result.Status == WorkerTransitionStatus.Unknown)
             custody.MarkUnknownCommit(item.OperationId);
         return result;
     }
@@ -118,7 +125,7 @@ public sealed class WorkerTransitionExecutor(
 public sealed class PostgresWorkerTransitionRootExecutor(string connectionString, Guid installationId) : IWorkerTransitionRootExecutor
 {
     public async Task<WorkerTransitionResult> ExecuteOnRootAsync(WorkerTransitionWorkItem item, Guid permitId, Guid bootId,
-        long custodyEpoch, DateTimeOffset admittedUtc, CancellationToken ct)
+        long custodyEpoch, DateTimeOffset admittedUtc, CancellationToken ct, Action? onBeforeCommit = null)
     {
         var commitAttempted = false;
         try
@@ -142,6 +149,7 @@ public sealed class PostgresWorkerTransitionRootExecutor(string connectionString
             _ = await aud.AppendAsync(permitId, item.OperationId, item.SpecificationHash, item.AuditIntent, ct).ConfigureAwait(false);
             _ = await iam.AdvanceFloorAsync(installationId, admittedUtc, ct).ConfigureAwait(false);
 
+            onBeforeCommit?.Invoke();
             commitAttempted = true;
             await root.CommitAsync(ct).ConfigureAwait(false);
             return new(staged.Duplicate ? WorkerTransitionStatus.Duplicate : WorkerTransitionStatus.Committed, staged.Version);
