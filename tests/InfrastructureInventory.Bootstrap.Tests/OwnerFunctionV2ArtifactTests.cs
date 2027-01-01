@@ -90,6 +90,13 @@ public sealed class OwnerFunctionV2ArtifactTests
         Assert.Contains("interval '10 minutes'", sql);
         // Rotation, retirement, revocation, reauthorization and revocation of a delegation all advance the epoch.
         Assert.True(Regex.Matches(sql, @"SET epoch = f\.epoch \+ 1").Count >= 4);
+        // Worker Authority v1: advance_floor must reject > 1 s server/caller clock regression instead of masking with GREATEST.
+        Assert.Contains("IF v_existing > v_now + interval '1 second' OR v_existing > p_admitted_utc + interval '1 second' THEN", sql);
+        // Service manifest lifecycle: retirement cannot downgrade a revoked service; next generation may rotate login_name.
+        Assert.Contains("ELSIF p_kind = 'retire' THEN", sql);
+        Assert.Contains("IF v_service.status <> 'active' THEN", sql);
+        Assert.Contains("IF v_service.status = 'revoked' THEN", sql);
+        Assert.Contains("login_name = p_login_name", sql);
     }
 
     private static string Strip(string sql) => string.Join("\n", sql.Split('\n').Where(x => !x.TrimStart().StartsWith("--", StringComparison.Ordinal)));

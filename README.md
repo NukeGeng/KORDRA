@@ -8,131 +8,137 @@
 
 *One Control Plane. Any Infrastructure.*
 
-[kordra.id.vn](https://kordra.id.vn) · [Tài liệu](docs/README.md) · [Kiến trúc](docs/architecture/README.md) · [Roadmap](docs/product/roadmap.md)
+[kordra.id.vn](https://kordra.id.vn) · [Hướng dẫn sử dụng](docs/user-guide.md) · [Mục lục tài liệu](docs/README.md) · [Kiến trúc](docs/architecture/README.md) · [Roadmap](docs/product/roadmap.md)
 
 [![Documentation integrity](https://github.com/NukeGeng/KORDRA/actions/workflows/docs-ci.yml/badge.svg?branch=main)](https://github.com/NukeGeng/KORDRA/actions/workflows/docs-ci.yml)
 [![Product validation](https://github.com/NukeGeng/KORDRA/actions/workflows/product-ci.yml/badge.svg?branch=main)](https://github.com/NukeGeng/KORDRA/actions/workflows/product-ci.yml)
 
 </div>
 
-Kordra hướng tới một **DevOps Control Plane** giúp tổ chức quản lý hành trình từ artifact đến release, phê duyệt, triển khai và phục hồi trên hạ tầng hiện có. Kubernetes, Helm, Docker Compose/SSH và các CI provider là những đích tích hợp trong thiết kế.
+Kordra là một **DevOps Control Plane** tập trung quản lý **ý định triển khai (release intent), quyền hạn & phê duyệt (policy/approval), điều phối bền vững (durable workflow), xác minh trạng thái và audit bất biến** trên hạ tầng hiện có (Kubernetes, Nomad, Helm, Docker Compose/SSH, OCI registry và CI). Kordra **không thay thế** Kubernetes Control Plane, Nomad, Jenkins hay Argo CD.
 
-Kordra tập trung vào **ý định triển khai, policy, approval và audit**, đồng thời tích hợp với các công cụ CI/CD và execution hiện có. Mỗi thay đổi cần gắn với artifact bất biến, đúng target và phạm vi quyền đã xác nhận.
+> **Lâu rồi mới quay lại dự án?** Đọc ngay **[Hướng dẫn tổng quan & sử dụng đầy đủ (docs/user-guide.md)](docs/user-guide.md)** để nắm lại toàn bộ kiến trúc, những gì đã chạy được, cách khởi động UI/Backend cục bộ, 29 HTTP `/api/` endpoints (+ `/health/live`), CLI vận hành offline và các mốc tiếp theo.
 
-> **Giai đoạn hiện tại: Foundation / phát triển ban đầu.** Repository có tài liệu thiết kế, công cụ AMR, domain increment .NET và bootstrap API loopback chạy cục bộ. Chưa có ứng dụng backend/UI hoàn chỉnh hoặc bản triển khai production. Các khả năng bên dưới là định hướng, trừ phần được ghi rõ đã triển khai.
+---
 
-OSS Beta là mốc tương lai. Tại baseline `2aa156f4`, repo chưa có `LICENSE`; lựa chọn giấy phép và quyền phát hành vẫn cần quyết định của chủ dự án.
+## Trạng thái thực tế của dự án (`2026-12-25`)
 
-## Ưu tiên trước mắt: Private Operator Pilot
+Dự án đang ở cuối giai đoạn **Foundation + Operator Pilot Core** (`main@75f5cf1`, đã hợp nhất tới PR #38; bản vá kiểm thử/bảo mật gói đang mở ở PR #40). Repository **không còn là bản bootstrap 6 project**, mà hiện gồm **44 project .NET 10** (`29 src/` + `15 tests/`) trong [Kordra.slnx](Kordra.slnx) và ứng dụng **Vue 3 / Tauri 2** độc lập tại submodule `clients/`.
 
-Định hướng v1.5 là phục vụ nhu cầu vận hành thực tế trước, sau đó tái sử dụng phần lõi đủ tổng quát cho OSS Beta. Khởi đầu có thể là Vue Web UI trên trình duyệt Mac; Tauri là lựa chọn đóng gói sau. Client chỉ hiển thị và gửi yêu cầu; workflow dài cần backend/worker hoặc provider job độc lập để tiếp tục khi Mac đóng máy.
+| Mức độ | Phạm vi | Tình trạng thực tế |
+| --- | --- | --- |
+| **Đã triển khai & chạy cục bộ** | **T01–T11** (`IAM`, `AUD`, `TEN`, `PRJ`, `INV`, `SEC`, `ART`, `REL`, `APR`) | Có persistence PostgreSQL/EF Core 10, 9 lệnh `Kordra.DbMigrator`, `Kordra.Api` (chế độ bootstrap `127.0.0.1:5127` và `--profile local-pilot` HTTPS `localhost:5128`), 29 HTTP `/api/` endpoints (+ `/health/live`), CLI quản trị offline, đọc **read-only** workload từ Kubernetes/Nomad, đăng ký artifact theo digest từ private OCI registry, tạo/đóng băng release intent & quy trình duyệt SoD/TTL (`executionAuthorized=false`). |
+| **Đã triển khai giao diện preview** | **`clients/desktop`** (submodule `KORDRA-Clients`) | Giao diện Vue 3 + TypeScript (9 màn hình) chạy offline tại `http://127.0.0.1:1420` bằng dữ liệu mô phỏng, kèm bản build `dist-connected` chờ Product phục vụ static `/app/`. |
+| **Đã có code & test nhưng đang khóa `Inactive`** | **T12.0–T12.3c** (`MSG`, `WFL`, `IAM workflow authority v2`, `AuthorityFence`) | Wolverine + PostgreSQL durability kernel, WFL persistence rev 1–7, timers/wakes, operator cancel/reconcile/reauthorize, `SECURITY DEFINER` SQL owner functions và 12.3c writer fence coverage. Mặc định `Inactive`; activation vẫn bị chặn chủ động bởi `AuthorityWriterRegistry.RequireEnforcedCoverage()`. |
+| **Chưa triển khai (cổng kế tiếp)** | **12.3d–12.3f**, **T12.4**, **T13**, static `/app/` | Listener mTLS nội bộ + permit RPC (`12.3d`), `Kordra.ControlWorker` độc lập (`12.3e–f`, `T12.4`), driver thực thi deploy/rollback thật (`T13`), và route phục vụ UI `/app/` trên `Kordra.Api`. Chưa phải bản production-ready hay OSS Beta phát hành công khai; repo chưa có `LICENSE`. |
 
-| Bước đề xuất | Kết quả hướng tới |
-| --- | --- |
-| **OP-P0** | Profile kết nối, inventory, health, version, logs và backup status — read-only. |
-| **OP-P1** | Candidate → hàng chờ → duyệt → deploy → verify → history/rollback trên target thử nghiệm được phép. |
-| **OP-P2** | Backup dữ liệu/cấu hình, checksum, lưu trữ và thử restore trong sandbox. |
-| **OP-P3** | HPA/HA/capacity preflight, plan/dry-run và thay đổi có kiểm soát. |
-| **OP-P4** | Workflow editor và automation broker/VM/worker khi có nhu cầu, quyền hạn và thiết kế được duyệt. |
+---
 
-Đây là **kế hoạch**, chưa phải chức năng đang chạy. [10 nhóm yêu cầu OP-01–OP-10](docs/product/operator-workstation.md) và [kế hoạch pilot](docs/product/operator-pilot-plan.md) được đối chiếu với [43 nhóm công nghệ DevOps A–F](docs/product/technology-landscape.md). Cấu hình, mã nguồn và dữ liệu công ty chỉ được dùng theo quyền được cấp; chỉ phần có quyền sở hữu rõ ràng, đủ tổng quát và đã kiểm thử mới được xem xét đưa vào OSS Core.
+## Bắt đầu nhanh (3 phút)
 
-## Kordra hướng tới điều gì?
+Yêu cầu: Git, Python 3.11+, .NET SDK theo [global.json](global.json) (và Node.js 22 nếu chạy UI trong `clients/desktop`).
 
-| Khả năng | Mục tiêu thiết kế |
-| --- | --- |
-| **Application & environment catalog** | Tổ chức Project → Application → Environment → Target theo ownership rõ ràng. |
-| **Immutable releases** | Pin artifact bằng digest/hash; release đã duyệt giữ nguyên artifact và cấu hình được phê duyệt. |
-| **Policy & approval** | Kiểm soát thay đổi theo permission, resource scope và điều kiện của môi trường. |
-| **Durable deployment workflows** | Điều phối retry, timeout, crash recovery và unknown outcome với trạng thái có thể truy vết. |
-| **Agents & deployment drivers** | Thực thi trên hạ tầng qua adapter có capability, target scope và approval được kiểm soát. |
-| **Operations & audit** | Theo dõi observed state, drift, lịch sử thay đổi và phục hồi theo policy của target. |
-
-Các ranh giới tenant/platform, data ownership và messaging được mô tả tại [bounded contexts](docs/architecture/bounded-contexts.md), [security & multi-tenancy](docs/architecture/security-multitenancy.md) và [messaging](docs/architecture/messaging.md). Trạng thái phê duyệt của từng tài liệu và ADR quyết định nội dung nào đã là baseline.
-
-## Những gì đã có trong repository
-
-- **Artifact identity domain — FEAT-ART-001/I1:** thư viện .NET kiểm tra cú pháp OCI digest SHA-256/SHA-512, đối chiếu nội dung/độ dài và giữ tính bất biến; có test project riêng. Phần này chưa bao gồm registry discovery, artifact registration hay provenance verification. Xem [feature và bằng chứng kiểm thử](docs/features/artifact-management/features/immutable-artifact.md).
-- **Local API bootstrap — FEAT-INV-001/I1:** API chỉ nghe IPv4 loopback, liveness trả `alive`, inventory luôn từ chối 403. Có Contracts/runtime seam và 19 bootstrap tests; chưa có đăng nhập, đọc credential hoặc cluster thật. [ADR-0010](docs/decisions/0010-local-readonly-bootstrap.md) được duyệt đúng phạm vi này; bằng chứng local chưa là GitHub CI của bản chưa push.
-- **AMR v4 engineering tooling:** Luna Max triển khai và điều phối GOAL; Sol High thiết kế có phạm vi khi cần quyết định mới; Codex Auto PR Review review PR. Context continuity, checkpoint và quality gates nằm trong `docs/tooling/`. Workflow dùng một coordinator, không dùng collaboration sub-agent; native/provider review chỉ được xác nhận khi có runtime evidence. Đây là công cụ hỗ trợ phát triển, không phải runtime của sản phẩm; build/tests không cần model credentials. Xem [AMR guide](docs/engineering/ai-orchestration/README.md).
-- **Tài liệu kiến trúc và governance:** module/feature specifications, contracts, ADRs, traceability và runbooks. Source & Solution Architecture v1.2 cùng [ADR-0009](docs/decisions/0009-source-architecture.md) vẫn đang **proposed**.
-- **CI validation:** kiểm tra tính toàn vẹn tài liệu, source-to-feature mapping, AMR tests và domain build/tests. Badge ở trên phản ánh trạng thái workflow trên `main`.
-
-## Bắt đầu phát triển
-
-Cần Git, Python 3.11+ và .NET SDK theo [global.json](global.json). Python tooling dùng standard library; lần restore .NET đầu tiên cần tải các test dependencies đã pin.
+### 1. Xem giao diện Kordra Desktop Preview (không cần DB hay cluster)
 
 ```bash
-git clone https://github.com/NukeGeng/KORDRA.git
+git clone --recurse-submodules https://github.com/NukeGeng/KORDRA.git
 cd KORDRA
 
-# Kiểm tra tài liệu
-python3 docs/tooling/doccheck.py --strict-sources
-
-# Build và kiểm thử các increment hiện có
-dotnet restore Kordra.slnx --locked-mode
-dotnet build Kordra.slnx --configuration Release --no-restore
-dotnet test Kordra.slnx --configuration Release --no-build --no-restore
-
-# Chạy toàn bộ quality gates cục bộ
-python3 docs/tooling/amr.py gates
+npm --prefix clients/desktop ci
+npm --prefix clients/desktop run dev
+# Mở trình duyệt tại: http://127.0.0.1:1420/
 ```
 
-Chạy API bootstrap sau khi build:
+Mọi dữ liệu trong bản preview đều là synthetic fixtures (`src/fixtures/mockData.ts`), không kết nối backend hay hạ tầng thật.
+
+### 2. Build & chạy Backend API (chế độ bootstrap an toàn)
 
 ```bash
+dotnet restore Kordra.slnx --locked-mode
+dotnet build Kordra.slnx --configuration Release --no-restore
+
 dotnet run --project src/Host/Kordra.Api/Kordra.Api.csproj --configuration Release --no-build --no-launch-profile
-# Trong terminal khác:
-curl http://127.0.0.1:5127/health/live
+# Terminal khác:
+curl http://127.0.0.1:5127/health/live   # trả về: alive
 ```
 
-Liveness chỉ xác nhận process đang chạy; inventory trả 403 kể cả khi thêm token/tenant giả. API dừng khi process hoặc Mac dừng. Chưa có UI, IAM, cluster reader hoặc worker bền vững. Phạm vi được duyệt nằm trong [ADR-0008](docs/decisions/0008-domain-bootstrap-validation.md) và [ADR-0010](docs/decisions/0010-local-readonly-bootstrap.md); persistence, authentication, messaging và deployment stack cần quyết định riêng.
+Chế độ mặc định chỉ nghe `127.0.0.1:5127`, trả `alive` tại `/health/live` và từ chối `403` mọi yêu cầu `/inventory` hoặc `/api/inventory`. Để chạy **Local Pilot đầy đủ (`https://localhost:5128`)** với PostgreSQL cục bộ, tài khoản đăng nhập, đọc Kubernetes/Nomad và API artifact/release/approval, xem chi tiết tại **[docs/user-guide.md](docs/user-guide.md#phần-3-hướng-dẫn-sử-dụng-theo-4-mức-độ)**.
 
-## Bản đồ repository hiện tại
+### 3. Chạy kiểm tra tài liệu & kiểm thử tự động
+
+```bash
+# Kiểm tra toàn vẹn tài liệu, phạm vi LAB-01 và pin submodule
+python3 docs/tooling/doccheck.py --strict-sources
+python3 docs/tooling/scopecheck.py
+python3 docs/tooling/submodulecheck.py
+python3 -m unittest discover -s docs/tooling/tests
+
+# Chạy các bộ test .NET offline (Domain, Workflow, Bootstrap/Architecture/SQL/Fence)
+dotnet test tests/ArtifactManagement.Domain.Tests/ArtifactManagement.Domain.Tests.csproj --configuration Release --no-build --no-restore
+dotnet test tests/ApprovalGovernance.Domain.Tests/ApprovalGovernance.Domain.Tests.csproj --configuration Release --no-build --no-restore
+dotnet test tests/ReleaseManagement.Domain.Tests/ReleaseManagement.Domain.Tests.csproj --configuration Release --no-build --no-restore
+dotnet test tests/WorkflowOrchestration.Tests/WorkflowOrchestration.Tests.csproj --configuration Release --no-build --no-restore
+dotnet test tests/InfrastructureInventory.Bootstrap.Tests/InfrastructureInventory.Bootstrap.Tests.csproj --configuration Release --no-build --no-restore
+```
+
+---
+
+## Kiến trúc & bản đồ repository
 
 ```text
 KORDRA/
 ├── src/
-│   ├── Modules/ArtifactManagement/Domain/ # Actual digest domain
-│   ├── Modules/InfrastructureInventory/  # Actual runtime + Contracts/
-│   ├── Modules/<other-module>/           # Reserved README only
-│   ├── Host/Kordra.Api/                  # Actual local API
-│   ├── Host/<other-host>/                # Reserved README only
-│   ├── BuildingBlocks/                   # Reserved README only
-│   └── Execution/                        # Reserved README only
-├── tests/                               # Actual Artifact + bootstrap tests
-├── clients/                             # Independent KORDRA-Clients Git submodule
-├── tools/kordra-cli/                     # Reserved; AMR remains docs/tooling
-├── deploy/                              # Reserved Kordra deployment assets
-├── samples/                             # Reserved synthetic examples
-├── extensions/                          # Reserved; no Enterprise implementation
-├── docs/                                # Specs, ADRs, contracts, AMR/tooling
-├── .github/workflows/                    # Docs + product validation
-├── Kordra.slnx                           # Six actual projects
-├── GOAL.md
-├── AGENTS.md
-└── WORKFLOW.md
+│   ├── BuildingBlocks/Security/          # FairAsyncReaderWriterAdmissionGate, capacity guard
+│   ├── Host/
+│   │   ├── Kordra.Api/                   # Loopback API (bootstrap :5127 + local-pilot :5128) & offline CLI
+│   │   ├── Kordra.DbMigrator/            # Offline owner migrations cho 9 module (yêu cầu API đã dừng)
+│   │   └── Kordra.ControlWorker/         # Đặt chỗ cho T12.3e–f worker độc lập
+│   ├── Modules/
+│   │   ├── IdentityAccess/               # Local auth/sessions, roles, resource policies, IAM workflow v2 SQL & fence
+│   │   ├── AuditCompliance/              # Enlisted immutable audit append/lookup & bound SQL append
+│   │   ├── TenantManagement/             # Organizations, memberships, scoped grants & provenance
+│   │   ├── ProjectEnvironment/           # Projects, applications, environments v2 & policy bindings
+│   │   ├── InfrastructureInventory/      # Targets, metadata & read-only Kubernetes/Nomad adapters
+│   │   ├── ConnectionManagement/         # Credential & registry-credential bindings + macOS Keychain child
+│   │   ├── ArtifactManagement/           # OCI digest domain, registry verifier & project artifact catalog
+│   │   ├── ReleaseManagement/            # Immutable release intent (draft → freeze → retire)
+│   │   ├── ApprovalGovernance/           # Approval policies (SoD/TTL) & grant/reject/revoke lifecycle
+│   │   ├── Messaging/                    # Wolverine + PostgreSQL durable kernel & caller-owned stager (inactive)
+│   │   ├── WorkflowOrchestration/        # Durable workflow rev 1–7, timers/wakes, owner SQL v2 (inactive)
+│   │   └── <9 module khác>/              # Đặt chỗ (Deployment, Drivers, Agents, Obs, Rec, CI, Notif, Sched, Pad)
+│   └── Execution/                        # Đặt chỗ cho T13 drivers & protocols
+├── tests/                                # 15 test projects (Domain, Persistence, HTTP, Architecture, Fence, WFL, MSG)
+├── clients/                              # Git submodule độc lập (NukeGeng/KORDRA-Clients): desktop/, web/, website/
+├── docs/                                 # User guide, specs, ADRs (0001–0025), contracts, OpenAPI, runbooks, tooling
+├── .github/workflows/                    # docs-ci.yml (docs + AMR + clients-pin) & product-ci.yml (PG15 + build + tests)
+├── Kordra.slnx                           # Root solution (44 projects: 29 src + 15 tests)
+├── GOAL.md · AGENTS.md · WORKFLOW.md     # Tầm nhìn, luật vận hành bắt buộc & vòng đời thay đổi
 ```
 
-[Khung thư mục hiện tại](docs/engineering/repository-folder-framework.md) phân biệt source thật và 45 vị trí chỉ dành trước. Root solution, root tests và AMR giữ nguyên; [ADR-0009](docs/decisions/0009-source-architecture.md) vẫn proposed.
+---
 
-`clients/` là Git submodule của [KORDRA-Clients](https://github.com/NukeGeng/KORDRA-Clients), giữ đúng vị trí web/desktop/packages trong cây root. Khi cần frontend, clone bằng `git clone --recurse-submodules https://github.com/NukeGeng/KORDRA.git`. Phiên backend mở root KORDRA; phiên frontend mở riêng `KORDRA/clients`. Xem [hướng dẫn phát triển độc lập](docs/engineering/clients-development.md) và [ADR-0013](docs/decisions/0013-clients-git-submodule.md). Đây là scaffold được tách repo; chưa có UI runtime.
+## Quy tắc an toàn cốt lõi
 
-## Tài liệu và đóng góp
+1. **Không hard-code role:** Mọi quyết định quyền dùng permission key + resource scope + policy hiện hành (deny-by-default), tách biệt `platform` và `tenant`.
+2. **Bất biến sau khi duyệt:** Artifact pin bằng OCI digest (`sha256`/`sha512`), release intent đóng băng bất biến; không thay thế tag ngầm.
+3. **Thứ tự U/C/D & Authority Fence:** Mọi thao tác đọc nhạy cảm và sử dụng credential kiểm tra lại quyền tại Use → Credential Consumption → Disclosure; các writer thay đổi quyền đi qua writer gate và global fence (`12.3c`).
+4. **Môi trường công ty / dùng chung (`LAB-01`) mặc định `observe-only`:** Không tạo/sửa/xóa tài nguyên, không tiêu thụ/xóa business queue, không đưa secret/kubeconfig/dữ liệu khách hàng vào repo. Xem [quy tắc an toàn LAB-01](docs/reference-environments/lab-01/experiments/safety-and-change-control.md).
+5. **Tách biệt Product và Clients:** Phiên backend mở root `KORDRA`; phiên frontend mở riêng `KORDRA/clients` ([ADR-0013](docs/decisions/0013-clients-git-submodule.md), [clients-development.md](docs/engineering/clients-development.md)).
 
-Đọc theo thứ tự [GOAL](GOAL.md) → [mục lục tài liệu](docs/README.md) → [source of truth](docs/governance/source-of-truth.md) → [WORKFLOW](WORKFLOW.md), đồng thời tuân thủ [AGENTS.md](AGENTS.md). Trước khi sửa source, xác định feature/module sở hữu, các contract bị ảnh hưởng và test tương ứng. Cập nhật tài liệu cùng thay đổi và gửi PR với kết quả kiểm tra thực tế.
+---
 
-| Bạn muốn tìm | Bắt đầu tại |
+## Tài liệu tra cứu nhanh
+
+| Bạn muốn tìm | Tài liệu chuẩn |
 | --- | --- |
-| Phạm vi sản phẩm và thứ tự triển khai | [Product scope](docs/product/scope.md) · [Roadmap](docs/product/roadmap.md) |
-| Nhu cầu vận hành và pilot trên Mac | [Operator Workstation](docs/product/operator-workstation.md) · [Pilot plan](docs/product/operator-pilot-plan.md) |
-| Định hướng OSS Beta và phạm vi công nghệ | [Beta acceptance](docs/product/oss-beta-acceptance.md) · [DevOps A–F](docs/product/technology-landscape.md) |
-| Kiến trúc và các quyết định đang mở | [Architecture](docs/architecture/README.md) · [ADRs](docs/decisions/README.md) |
-| Ownership và yêu cầu từng feature | [Feature registry](docs/features/README.md) |
-| Công cụ kiểm tra và AI workflow | [Tooling](docs/tooling/README.md) · [AMR v4](docs/engineering/ai-orchestration/README.md) |
-| Vận hành và thử nghiệm | [Operations](docs/operations/README.md) · [Reference environments](docs/reference-environments/README.md) |
-
-Production operations cần phê duyệt rõ ràng của con người. Không đưa secret, kubeconfig hoặc dữ liệu khách hàng vào source, tài liệu hay logs. Thử nghiệm trên môi trường tham chiếu phải theo [quy tắc an toàn LAB-01](docs/reference-environments/lab-01/experiments/safety-and-change-control.md).
+| **Hướng dẫn sử dụng & vận hành từ A–Z** | **[docs/user-guide.md](docs/user-guide.md)** |
+| Tổng mục lục toàn bộ tài liệu | [docs/README.md](docs/README.md) |
+| Tầm nhìn, luật bắt buộc và quy trình thay đổi | [GOAL.md](GOAL.md) · [AGENTS.md](AGENTS.md) · [WORKFLOW.md](WORKFLOW.md) |
+| Tiến độ chi tiết & lộ trình các mốc | [Roadmap](docs/product/roadmap.md) · [Operator Pilot Plan](docs/product/operator-pilot-plan.md) |
+| Kiến trúc & danh sách ADR (`0001–0025`) | [Architecture](docs/architecture/README.md) · [ADRs](docs/decisions/README.md) |
+| Hợp đồng API, OpenAPI & phân quyền | [Contracts](docs/contracts/README.md) · [Permissions](docs/contracts/permissions.md) |
+| Runbook cài đặt PostgreSQL, Nomad/K8s, Recovery | [Operations Index](docs/operations/README.md) |
+| Nợ kỹ thuật, lệch kiến trúc & lịch sử thay đổi | [Architecture Drift](docs/engineering/architecture-drift.md) · [Technical Debt](docs/engineering/technical-debt.md) · [Change History](docs/engineering/change-history.md) |
 
 ---
 

@@ -16,7 +16,7 @@ from changeguard import frontmatter, matches
 from submodulecheck import configured_roots, pin_identity
 
 ROOT = Path(__file__).resolve().parents[2]
-EXCLUDED_PARTS = {'.git', '.amr-local', '__pycache__', 'bin', 'obj', 'TestResults'}
+EXCLUDED_PARTS = {'.git', '.amr-local', '.claude', '__pycache__', 'bin', 'obj', 'TestResults'}
 POLICY_VERSION = '4'
 PROFILES = {'ROUTINE': ('gpt-6-luna', 'max'),
             'ENGINEERING': ('gpt-6-luna', 'max'),

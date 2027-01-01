@@ -64,6 +64,21 @@ public sealed class WorkflowReauthorizationAdmissionTests
     }
 
     [Fact]
+    public async Task AdmittedReauthorizationAcquiresWriterGateBeforeDatabaseOrAuthorityReads()
+    {
+        var f = new Facts(); var spec = f.Specification(); var command = f.Command(spec);
+        await using var connection = new Npgsql.NpgsqlConnection("Host=127.0.0.1;Database=kordra_test;Username=kordra_test;Password=SYNTHETIC");
+        var gate = new Kordra.BuildingBlocks.Security.FairAsyncReaderWriterAdmissionGate();
+        await using var heldRead = await gate.AcquireReadAsync();
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(120));
+        // If ExecuteAdmittedIsolatedAsync acquired AcquireReadAsync, it would bypass heldRead immediately and hit connection/resolver.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            WorkflowReauthorizationTransaction.ExecuteAdmittedIsolatedAsync(connection, null!, command.InstallationId, command,
+                spec.ProjectId, spec.EnvironmentId, f.Session, f.Reader, new ThrowingResolver(), new DenyReissuer(), gate, cts.Token));
+        Assert.Equal(System.Data.ConnectionState.Closed, connection.State);
+    }
+
+    [Fact]
     public void OnlyTheIamReissuerImplementsTheDelegationPortAndNothingRegistersIt()
     {
         // 12.3b (D4): exactly one production implementation, still inactive (no DI registration, route or consumer).
@@ -85,6 +100,12 @@ public sealed class WorkflowReauthorizationAdmissionTests
             if (Path.GetFileName(file) is not ("IamWorkflowDelegationReissuer.cs" or "WorkflowReauthorizationTransaction.cs"))
                 Assert.DoesNotContain("IamWorkflowDelegationReissuer", text);
         }
+    }
+
+    private sealed class ThrowingResolver : IWorkflowReleaseRevisionResolver
+    {
+        public Task<Guid?> ResolveUnderAdmissionAsync(WorkflowSpecification specification, CancellationToken ct = default) =>
+            throw new InvalidOperationException("Resolver must not run while a read lease blocks writer admission.");
     }
 
     private sealed class DenyReissuer : IWorkflowDelegationReissuer
@@ -126,6 +147,7 @@ public sealed class WorkflowReauthorizationAdmissionTests
             reader = new(Installation, this, new(this, this, this, this), this);
         }
 
+        public WorkflowStartAdmissionReader Reader => reader;
         public Task<WorkflowStartAdmission?> Read() => reader.ReadUnderAdmissionAsync(Session, Selection, Request, Invocation);
 
         public WorkflowSpecification Specification(string? fault = null) => new(

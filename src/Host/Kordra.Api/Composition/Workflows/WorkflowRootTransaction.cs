@@ -584,16 +584,39 @@ public sealed class WorkflowRootTransaction : IAsyncDisposable
             throw new InvalidOperationException("Start floor must use the exact admitted creation instant.");
         if (_timerDispatchUtc is { } dispatchedAt && effectiveUtc != dispatchedAt)
             throw new InvalidOperationException("Timer floor must use the exact admitted scheduler instant.");
-        var floor = await _workflow.Set<WorkflowClockFloorRecord>().SingleOrDefaultAsync(x =>
-            x.InstallationId == _identity.InstallationId && x.TenantId == _identity.TenantId, ct);
-        if (floor is null) _workflow.Add(new WorkflowClockFloorRecord {
-            InstallationId = _identity.InstallationId, TenantId = _identity.TenantId, FloorUtc = effectiveUtc });
-        else
-        {
-            if (effectiveUtc < floor.FloorUtc) throw new InvalidOperationException("Workflow effective clock cannot move backwards.");
-            floor.FloorUtc = effectiveUtc;
-        }
-        await _workflow.SaveChangesAsync(ct); _floorStaged = true;
+        await StageMonotonicClockFloorAsync(_workflow, _identity.InstallationId, _identity.TenantId, effectiveUtc,
+            "Workflow effective clock cannot move backwards.", ct);
+        _floorStaged = true;
+    }
+
+    /// <summary>
+    /// Atomically inserts or monotonically advances the tenant clock floor on the caller's enlisted WFL root.
+    /// Avoids EF read-then-insert PK races while rejecting any backward floor move.
+    /// </summary>
+    internal static async Task StageMonotonicClockFloorAsync(WorkflowDbContext workflow, Guid installationId,
+        Guid tenantId, DateTimeOffset effectiveUtc, string backwardMessage, CancellationToken ct)
+    {
+        if (installationId == Guid.Empty || tenantId == Guid.Empty || effectiveUtc == default ||
+            effectiveUtc == DateTimeOffset.MaxValue || effectiveUtc.Offset != TimeSpan.Zero ||
+            workflow.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Workflow clock floor requires an enlisted root and finite UTC timestamp.");
+        var schema = workflow.SchemaName;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(schema, "^(wfl|t12_[0-9a-f]{32})$"))
+            throw new InvalidOperationException("Unexpected workflow schema name.");
+        await using var command = new NpgsqlCommand(
+            $"INSERT INTO {schema}.clock_floor (installation_id, tenant_id, floor_utc) " +
+            $"VALUES (@installation, @tenant, @at) " +
+            $"ON CONFLICT (installation_id, tenant_id) DO UPDATE SET floor_utc = EXCLUDED.floor_utc " +
+            $"WHERE {schema}.clock_floor.floor_utc <= EXCLUDED.floor_utc " +
+            $"RETURNING floor_utc",
+            (NpgsqlConnection)workflow.Database.GetDbConnection(),
+            (NpgsqlTransaction)workflow.Database.CurrentTransaction.GetDbTransaction())
+        { CommandTimeout = 2 };
+        command.Parameters.AddWithValue("installation", installationId);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("at", effectiveUtc);
+        if (await command.ExecuteScalarAsync(ct) is null)
+            throw new InvalidOperationException(backwardMessage);
     }
 
     public async Task<ReceiptStageResult> StagePublicationAsync(CompiledMessageRegistry registry,

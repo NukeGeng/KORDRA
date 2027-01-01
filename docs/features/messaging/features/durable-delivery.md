@@ -2,7 +2,7 @@
 id: FEAT-MSG-001
 status: proposed
 owner: unassigned
-last_reviewed: 2026-11-12
+last_reviewed: 2026-12-25
 module_id: MOD-MSG
 feature_id: FEAT-MSG-001
 phase: MVP
@@ -226,3 +226,5 @@ The local disposable full-regression manifest now includes the required case pur
 `DisposableWorkflowMessagingTargetTests` now also covers WFL schema revision 6 (12.2f authority-binding receipts) for the explicit disposable fixture selection and rejects revision 7. No MSG behavior, contract or catalog change; the message receipt inspector selection is unchanged.
 
 T12.3b (2026-11-15): no MSG behavior change. `DisposableWorkflowMessagingTargetTests` now treats WFL revision 8 as the first unknown disposable revision (revision 7 exists); `IsolatedWorkflowFixture` adds authority-start/reauthorization helpers.
+
+Dependency patch sync (2026-12-25): aligned EF Core package pins and lockfiles in `Messaging.Tests` and `Messaging.Durability.Tests` from `10.0.11` to `10.0.16` to remediate `NU1902`/`NU1903` Identity advisories across the solution; Wolverine `6.59.0` and Npgsql `10.0.3` pins, schema and messaging behavior are unchanged.
