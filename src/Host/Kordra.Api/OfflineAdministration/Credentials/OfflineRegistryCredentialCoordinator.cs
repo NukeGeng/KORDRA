@@ -17,20 +17,30 @@ using Kordra.Modules.ProjectEnvironment.Contracts;
 
 namespace Kordra.Api;
 
-/// <summary>API-stopped SEC/IAM-clock/AUD composition only. Never reads Keychain or registers an HTTP route.</summary>
+/// <summary>
+/// API-stopped SEC/IAM-clock/AUD composition only. Never reads Keychain or registers an HTTP route. 12.3c-3 (D1/D3,
+/// PR37-SEC-REGISTRY-FENCE-001): the IAM root locks the installation authority fence (<see cref="AuthorityFence.Inactive"/>
+/// until activation) before the tenant, project and registry-binding facts, and every committed change advances the epoch once.
+/// Exact command replay commits nothing and is answered before the root begins, so it does not take the fence.
+/// </summary>
 public sealed class OfflineRegistryCredentialCoordinator(Guid installationId, IDbContextFactory<KordraIdentityDbContext> contexts,
     IPolicyTenantAuthority tenants, IProjectIdentityReader projects, IAuditAppendPort auditLookup,
-    FairAsyncReaderWriterAdmissionGate gate, IAuthorityClock clock, IOfflinePolicyAuditTransactionFactory? auditTransactions = null)
+    FairAsyncReaderWriterAdmissionGate gate, IAuthorityClock clock, IOfflinePolicyAuditTransactionFactory? auditTransactions = null,
+    IAuthorityFence? fence = null)
 {
     private readonly DisposableTestBinding? disposableTest;
+    private readonly IAuthorityFence _fence = fence ?? AuthorityFence.Inactive;
+    public AuthorityFenceMode FenceMode => _fence.Mode;
     private OfflineRegistryCredentialCoordinator(Guid installationId, IDbContextFactory<KordraIdentityDbContext> contexts,
     IPolicyTenantAuthority tenants, IProjectIdentityReader projects, IAuditAppendPort auditLookup,
-    FairAsyncReaderWriterAdmissionGate gate, IAuthorityClock clock, IOfflinePolicyAuditTransactionFactory? auditTransactions, DisposableTestBinding profile)
-        : this(installationId, contexts, tenants, projects, auditLookup, gate, clock, auditTransactions) => disposableTest = profile;
+    FairAsyncReaderWriterAdmissionGate gate, IAuthorityClock clock, IOfflinePolicyAuditTransactionFactory? auditTransactions,
+    IAuthorityFence? fence, DisposableTestBinding profile)
+        : this(installationId, contexts, tenants, projects, auditLookup, gate, clock, auditTransactions, fence) => disposableTest = profile;
     public static OfflineRegistryCredentialCoordinator CreateDisposableTestCoordinator(Guid installationId, IDbContextFactory<KordraIdentityDbContext> contexts,
     IPolicyTenantAuthority tenants, IProjectIdentityReader projects, IAuditAppendPort auditLookup,
-    FairAsyncReaderWriterAdmissionGate gate, IAuthorityClock clock, IOfflinePolicyAuditTransactionFactory? auditTransactions, DisposableTestBinding profile)
-        => new(installationId, contexts, tenants, projects, auditLookup, gate, clock, auditTransactions, profile);
+    FairAsyncReaderWriterAdmissionGate gate, IAuthorityClock clock, IOfflinePolicyAuditTransactionFactory? auditTransactions, DisposableTestBinding profile,
+    IAuthorityFence? fence = null)
+        => new(installationId, contexts, tenants, projects, auditLookup, gate, clock, auditTransactions, fence, profile);
 
     public async Task<CredentialImpact?> InspectAsync(IOfflineProvisioningLease custody, ReadOnlyMemory<byte> json, CancellationToken ct = default)
     {
@@ -76,10 +86,12 @@ public sealed class OfflineRegistryCredentialCoordinator(Guid installationId, ID
                 { gate.Close(); return new("unknown"); }
                 custody.RequireHeld(); return replay;
             }
-            if (!await tenants.IsActiveTenantUnderAdmissionAsync(m.TenantId, ct)) return new("denied");
-            var project = await projects.ReadCurrentProjectUnderAdmissionAsync(m.ProjectId, ct); if (project is null || project.TenantId != m.TenantId) return new("denied");
             await using var tx = await iam.Database.BeginTransactionAsync(ct);
             await sec.Database.UseTransactionAsync(tx.GetDbTransaction(), ct);
+            // 12.3c (D1): fence on this root before the tenant, project and binding facts; trusted time only after the wait.
+            var fenceLease = await _fence.AcquireAsync(iam.Database.GetDbConnection(), tx.GetDbTransaction(), ct);
+            if (!await tenants.IsActiveTenantUnderAdmissionAsync(m.TenantId, ct)) return new("denied");
+            var project = await projects.ReadCurrentProjectUnderAdmissionAsync(m.ProjectId, ct); if (project is null || project.TenantId != m.TenantId) return new("denied");
             var now = Now(); var row = await new RegistryCredentialBindingStore(sec).StageAsync(custody, m, now, ct);
             if (row is null) return new("conflict");
             var result = new CredentialOperationResult("success", row.BindingId, row.Revision, row.ReferenceId);
@@ -96,7 +108,10 @@ public sealed class OfflineRegistryCredentialCoordinator(Guid installationId, ID
                 AuditIntentId = intent.IntentId,
                 AuditHash = AuditIntentCanonicalizer.ComputeHash(intent)
             });
-            await sec.SaveChangesAsync(ct); await AuthorityClockFloorStore.StageAsync(iam, installationId, Now(), ct);
+            await sec.SaveChangesAsync(ct);
+            // 12.3c (D2): every committed bind, rotate or revoke advances the installation authority epoch once.
+            await fenceLease.AdvanceAsync("sec.registry-binding", ct);
+            await AuthorityClockFloorStore.StageAsync(iam, installationId, Now(), ct);
             await using var audit = await (auditTransactions ?? (disposableTest is { } auditProfile
                 ? OfflinePolicyAuditTransactionFactory.CreateDisposableTestFactory(auditProfile) : new OfflinePolicyAuditTransactionFactory())).EnlistAsync(iam.Database.GetDbConnection(), tx.GetDbTransaction(), new Lease(custody), ct);
             if ((await audit.StageAsync(intent, ct)).Status != AuditTransactionStageStatus.Staged) return new("unavailable");

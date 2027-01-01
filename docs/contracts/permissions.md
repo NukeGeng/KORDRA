@@ -36,9 +36,11 @@ Resolve each required action independently with existing complete denies and no 
 | `artifact.read` / `artifact.register` | project | pin digest | immutable metadata |
 | `release.create` / `release.read` | project | create release | cannot approve by default |
 | `deployment.request` | environment | request deploy | policy evaluate |
-| `deployment.approve` | environment | approve pinned spec | SoD and TTL |
+| `deployment.approve` | environment | approve pinned execution plan | SoD and TTL (distinct T13 `ExecutionApproval`) |
 | `deployment.execute` | environment | dispatch | operator/system delegation |
+| `deployment.read` | environment | read deployment status & history | proposed T13 (`ADR-0026`); U/D protected read, `no-store` |
 | `deployment.rollback` | environment | explicit rollback | separate from execute |
+| `deployment.reconcile` | environment | reconcile `Unknown` deployment | proposed T13 (`ADR-0026`); evidence-bound only, never manual `Verified` |
 | `deployment.override` | environment | emergency override | step-up + reason + audit |
 | `audit.read` | organization | sensitive tenant audit | no cross-tenant |
 | `agent.enroll` / `agent.revoke` | platform or organization target assignment | cert issuance | strict scope |
@@ -86,3 +88,16 @@ Under ADR-0021/0022, the IAM catalog recognizes exactly `workflow.start`, `workf
 ## T12.2–T12.4 scoped design accepted — 2026-10-31
 
 NukeGeng accepted the exact ADR-0021/0022/0023 and companion contract/design/conformance/runbook package after all18 frozen proposal hashes matched. This supersedes the immediately preceding pending-acceptance wording only for that scoped design. No WFL/worker implementation, permission grant, consumer activation, remote qualification or operational authority is claimed. Developer starts12.2a (Domain/Contracts and pure tests) under an allowed native Developer profile; no repeat design approval or Sol review is needed for covered slices. SQL/fixture/host effects retain separate operation approvals; preserve existing checkpoints and user drafts.
+
+## Exact T13 permission proposal — awaiting ADR-0026 approval
+
+[Deployment Execution & Controlled Rollback v1](deployment-execution-v1.md) and [ADR-0026](../decisions/0026-helm-kubernetes-sandbox-deployment.md) propose the following exact environment-scoped runtime permission keys for `T13` (`MOD-DEP`), pending explicit human exact-content approval (no default grants, no implicit scope inheritance, deny-by-default; T11 `release.*` approvals permanently keep `executionAuthorized=false`):
+
+| Permission | Exact scope | T13 restriction |
+|---|---|---|
+| `deployment.request` | environment | Create an immutable `ExecutionPlan` (`sha256` OCI digest) from a frozen, T11-granted `ReleaseRevision` (also requires current `release.read` on project). |
+| `deployment.approve` | environment | Issue or reject a distinct T13 `ExecutionApproval` bound to immutable `ExecutionPlan.planHash` (forward deploy or rollback) with SoD (approver distinct from plan creator) and bounded TTL. |
+| `deployment.execute` | environment | Dispatch `helm.sandbox.deploy.v1` only when T11 `ReleaseRevision` remains `frozen`, T11 `ApprovalRequest` remains `granted`/unexpired/unrevoked, and a current T13 `ExecutionApproval` matches `planHash` under environment policy (`Development`/`Test` opt-in only). |
+| `deployment.read` | environment | U/D protected read of scoped deployment state, attempt timeline, observation summary, and audit correlation (`Cache-Control: no-store`). |
+| `deployment.rollback` | environment | Separate from `deployment.execute` and `deployment.approve`; create a rollback `ExecutionPlan` (`POST .../rollback`) targeting a previously `Verified` deployment whose Helm revision is retained, and dispatch `helm.sandbox.rollback.v1` (`POST .../execute`) only after a separate approver with `deployment.approve` grants a T13 `ExecutionApproval`. |
+| `deployment.reconcile` | environment | Submit backend-verified independent observation evidence to resolve an `Unknown` deployment; cannot manually assert `Verified`. |

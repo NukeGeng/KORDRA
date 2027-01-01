@@ -2,12 +2,12 @@
 id: FEAT-MSG-001
 status: proposed
 owner: unassigned
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-31
 module_id: MOD-MSG
 feature_id: FEAT-MSG-001
 phase: MVP
 source_paths: [".github/workflows/product-ci.yml", "Kordra.slnx", "src/Modules/Messaging/Infrastructure/", "src/Modules/Messaging/Contracts/"]
-test_paths: ["tests/InfrastructureInventory.Bootstrap.Tests/IsolatedWorkflowFixture.cs", "tests/Shared/RegressionPostgreSqlSelection.cs", "tests/Shared/DisposablePostgreSqlProfile.cs", "tests/Messaging.Tests/MessagingFixtureSelectionTests.cs", "tests/Messaging.Tests/MessagingFixtureSelection.cs", "tests/InfrastructureInventory.Bootstrap.Tests/DisposableRecoveryReaderTests.cs", "tests/InfrastructureInventory.Bootstrap.Tests/DisposableWorkflowMessagingTargetTests.cs", "tests/Messaging.Durability.Tests/", "tests/Messaging.Tests/"]
+test_paths: ["tests/ControlWorker.Tests/", "tests/InfrastructureInventory.Bootstrap.Tests/IsolatedWorkflowFixture.cs", "tests/Shared/RegressionPostgreSqlSelection.cs", "tests/Shared/DisposablePostgreSqlProfile.cs", "tests/Messaging.Tests/MessagingFixtureSelectionTests.cs", "tests/Messaging.Tests/MessagingFixtureSelection.cs", "tests/InfrastructureInventory.Bootstrap.Tests/DisposableRecoveryReaderTests.cs", "tests/InfrastructureInventory.Bootstrap.Tests/DisposableWorkflowMessagingTargetTests.cs", "tests/Messaging.Durability.Tests/", "tests/Messaging.Tests/"]
 planned_test_paths: ["tests/Messaging.Durability.Tests/", "tests/Messaging.Tests/"]
 planned_source_paths: ["src/Modules/Messaging/Contracts/", "src/Modules/Messaging/Infrastructure/", "Kordra.slnx"]
 planned_doc_paths: ["docs/decisions/0020-messaging-runtime-adoption.md", "docs/contracts/durable-messaging-v1.md", "docs/engineering/t12-1-design.vi.md"]
@@ -228,3 +228,9 @@ The local disposable full-regression manifest now includes the required case pur
 T12.3b (2026-11-15): no MSG behavior change. `DisposableWorkflowMessagingTargetTests` now treats WFL revision 8 as the first unknown disposable revision (revision 7 exists); `IsolatedWorkflowFixture` adds authority-start/reauthorization helpers.
 
 Dependency patch sync (2026-12-25): aligned EF Core package pins and lockfiles in `Messaging.Tests` and `Messaging.Durability.Tests` from `10.0.11` to `10.0.16` to remediate `NU1902`/`NU1903` Identity advisories across the solution; Wolverine `6.59.0` and Npgsql `10.0.3` pins, schema and messaging behavior are unchanged.
+
+### T12.3e CAP01 logical publication-admission reservation ledger — 2026-12-31
+
+Implemented additive MSG-owned logical reservation ledger (`PublicationReservationLedger.cs`: `OwnedMessagingReservationSchema`, `StorageHealthAdmissionGate`, `InMemoryPublicationReservationLedger`, `PostgresPublicationReservationLedger`) per accepted [ADR-0022](../../../decisions/0022-controlworker-authority.md) and [Worker Authority v1](../../../contracts/worker-authority-v1.md): enforces max 1,000 unsettled logical publications and 32 MiB summed serialized `Data`, idempotent duplicate reservation without double-charging, hash-conflict rejection, Unknown budget retention (no time-based expiry), explicit settlement upon terminal evidence and fail-closed `<= 5 s` storage-health freshness. Verified offline via `ControlWorker.Tests/PublicationReservationLedgerTests` (`4/4` passed); PostgreSQL deployment remains offline/operation-gated.
+
+T12.3f (2026-12-31): `WorkflowActivationGate` and `TwoProcessControlWorkerTests` enforce exact compiled `OwnedMessagingReservationSchema.Sha256` matching before workflow/worker activation; no MSG schema or wire change.

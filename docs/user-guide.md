@@ -98,7 +98,7 @@ Sáu **Bounded Context** cốt lõi (xem [bounded-contexts.md](architecture/boun
 
 ## Phần 2: Bức tranh hiện trạng dự án (`2026-12-25`)
 
-Repository hiện có **44 project .NET 10** trong [Kordra.slnx](../Kordra.slnx) (`29 src/` + `15 tests/`), **25 ADR** ([decisions/README.md](decisions/README.md)), **6 file OpenAPI** và submodule frontend `clients/`.
+Repository hiện có **46 project .NET 10** trong [Kordra.slnx](../Kordra.slnx) (`30 src/` + `16 tests/`), **26 ADR** ([decisions/README.md](decisions/README.md)), **7 file OpenAPI** và submodule frontend `clients/`.
 
 ### 2.1. Tiến độ theo từng mốc (`T01–T13`)
 

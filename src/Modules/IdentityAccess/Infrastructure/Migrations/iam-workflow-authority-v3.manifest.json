@@ -21,7 +21,7 @@
     "iam_workflow.require_consumed(uuid, uuid, text)",
     "iam_workflow.apply_service_manifest(text, text, uuid, uuid, text, name, text, timestamp with time zone, timestamp with time zone, jsonb, uuid)"
   ],
-  "sha256": "5d4bf96ff896f83b6f510869157eef1831863bcfec27edbe94d00486358d1fcb",
+  "sha256": "b5d57686568fd9d97a9f5de02e521e1137ee6e4397272c46347aeacbb1bb2595",
   "roles": [
     "kordra_iam_owner",
     "kordra_wfl_owner",

@@ -23,7 +23,7 @@ Kordra là một **DevOps Control Plane** tập trung quản lý **ý định tr
 
 ## Trạng thái thực tế của dự án (`2026-12-25`)
 
-Dự án đang ở cuối giai đoạn **Foundation + Operator Pilot Core** (`main@75f5cf1`, đã hợp nhất tới PR #38; bản vá kiểm thử/bảo mật gói đang mở ở PR #40). Repository **không còn là bản bootstrap 6 project**, mà hiện gồm **44 project .NET 10** (`29 src/` + `15 tests/`) trong [Kordra.slnx](Kordra.slnx) và ứng dụng **Vue 3 / Tauri 2** độc lập tại submodule `clients/`.
+Dự án đang ở cuối giai đoạn **Foundation + Operator Pilot Core** (`main@bbb623b`, đã hợp nhất tới PR #40; nhánh tổng hợp hiện tại đưa thêm **T12.3d-2, 12.3c blockers, 12.3e `Kordra.ControlWorker`, 12.3f Workflow HTTP và bản đề xuất `ADR-0026`**). Repository **không còn là bản bootstrap 6 project**, mà hiện gồm **46 project .NET 10** (`30 src/` + `16 tests/`) trong [Kordra.slnx](Kordra.slnx) và ứng dụng **Vue 3 / Tauri 2** độc lập tại submodule `clients/`.
 
 | Mức độ | Phạm vi | Tình trạng thực tế |
 | --- | --- | --- |
@@ -107,11 +107,11 @@ KORDRA/
 │   │   ├── WorkflowOrchestration/        # Durable workflow rev 1–7, timers/wakes, owner SQL v2 (inactive)
 │   │   └── <9 module khác>/              # Đặt chỗ (Deployment, Drivers, Agents, Obs, Rec, CI, Notif, Sched, Pad)
 │   └── Execution/                        # Đặt chỗ cho T13 drivers & protocols
-├── tests/                                # 15 test projects (Domain, Persistence, HTTP, Architecture, Fence, WFL, MSG)
+├── tests/                                # 16 test projects (Domain, Persistence, HTTP, Architecture, Fence, WFL, MSG, ControlWorker)
 ├── clients/                              # Git submodule độc lập (NukeGeng/KORDRA-Clients): desktop/, web/, website/
-├── docs/                                 # User guide, specs, ADRs (0001–0025), contracts, OpenAPI, runbooks, tooling
+├── docs/                                 # User guide, specs, ADRs (0001–0026), contracts, OpenAPI, runbooks, tooling
 ├── .github/workflows/                    # docs-ci.yml (docs + AMR + clients-pin) & product-ci.yml (PG15 + build + tests)
-├── Kordra.slnx                           # Root solution (44 projects: 29 src + 15 tests)
+├── Kordra.slnx                           # Root solution (46 projects: 30 src + 16 tests)
 ├── GOAL.md · AGENTS.md · WORKFLOW.md     # Tầm nhìn, luật vận hành bắt buộc & vòng đời thay đổi
 ```
 

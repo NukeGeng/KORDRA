@@ -55,6 +55,16 @@ internal sealed class WorkflowStartOwnerFixture : IAsyncDisposable
     private IWorkflowStartEligibilityReader eligibility = null!;
     private WorkflowActionPolicyReader policies = null!;
     private IAuthorityClock clock = null!;
+    private WorkflowStartEligibilityReader resources = null!;
+    private TenantMembershipService grants = null!;
+    private RoleDefinitionStore roles = null!;
+
+    /// <summary>12.3d-2: the API-side permit issuer over these concrete owners (fence first, then current facts).</summary>
+    internal WorkflowPermitIssuer PermitIssuer() => new(CaseId, new DurableWorkflowDelegationAuthorityReader(Principals, grants, roles, clock),
+        new WorkflowDelegationSessionReader(IdentityContexts), resources, policies, new WorkflowReleaseRevisionResolver(ReleaseContexts), clock);
+
+    /// <summary>12.3d-2: the trusted authority clock the owners use.</summary>
+    internal IAuthorityClock Clock => clock;
     internal WorkflowStartAdmissionReader ObserveEligibility(Action observed) =>
         new(CaseId, new ObservedEligibility(eligibility, observed), policies, clock);
     private readonly List<DbContext> contexts = [];
@@ -165,9 +175,9 @@ internal sealed class WorkflowStartOwnerFixture : IAsyncDisposable
         var iamFactory = new Factory<KordraIdentityDbContext>(locator);
         var auth = new LocalAuthenticationService(iamFactory, new NoAuthenticationWrites(), hasher,
             new(CaseId, boot), gate);
-        var roles = new RoleDefinitionStore(iamFactory, gate, new NoAuthenticationWrites(), new(CaseId, boot), auth);
+        roles = new RoleDefinitionStore(iamFactory, gate, new NoAuthenticationWrites(), new(CaseId, boot), auth);
         var owners = new Owners(iam, prj);
-        var grants = new TenantMembershipService(new Factory<TenantDbContext>(locator), roles, null!, owners, null!, gate, auth);
+        grants = new TenantMembershipService(new Factory<TenantDbContext>(locator), roles, null!, owners, null!, gate, auth);
         var principals = new DurablePrincipalReader(iamFactory);
         var capture = new ApprovalAuthorityCapture(auth, principals, grants, roles, owners, owners, auth);
         var requester = await capture.CaptureRequesterUnderAdmissionAsync(Session, ProjectId, EnvironmentId, ct)
@@ -189,7 +199,7 @@ internal sealed class WorkflowStartOwnerFixture : IAsyncDisposable
             new StoredApprovalAuthorityReader(new DurableApprovalAuthorityReader(principals, grants, roles, auth)), auth);
         Selection = new(CaseId, ProjectId, EnvironmentId, ReleaseId, RevisionId, 1, intent.SpecHash,
             WorkflowSpecification.TemplateId, WorkflowSpecification.TemplateVersion);
-        eligibility = new WorkflowStartEligibilityReader(CaseId,
+        eligibility = resources = new WorkflowStartEligibilityReader(CaseId,
             new WorkflowEnvironmentAuthorityReader(auth, grants, roles, owners, owners, auth),
             new ReleaseProjectAuthorityReader(auth, grants, roles, owners, auth),
             new Factory<ApprovalDbContext>(locator), subjects, effective, auth);

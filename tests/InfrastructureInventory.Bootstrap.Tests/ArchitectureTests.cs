@@ -49,6 +49,8 @@ public sealed class ArchitectureTests
     private const string AuditCompliance = "src/Modules/AuditCompliance/Kordra.Modules.AuditCompliance.csproj";
     private const string Security = "src/BuildingBlocks/Security/Kordra.BuildingBlocks.Security.csproj";
     private const string DbMigrator = "src/Host/Kordra.DbMigrator/Kordra.DbMigrator.csproj";
+    private const string ControlWorker = "src/Host/Kordra.ControlWorker/Kordra.ControlWorker.csproj";
+    private const string ControlWorkerTests = "tests/ControlWorker.Tests/ControlWorker.Tests.csproj";
     private const string BootstrapTests = "tests/InfrastructureInventory.Bootstrap.Tests/InfrastructureInventory.Bootstrap.Tests.csproj";
     private const string ArtifactTests = "tests/ArtifactManagement.Domain.Tests/ArtifactManagement.Domain.Tests.csproj";
     private const string IdentityTests = "tests/IdentityAccess.Tests/IdentityAccess.Tests.csproj";
@@ -84,7 +86,7 @@ public sealed class ArchitectureTests
             .Select(element => Absolute(root, RequiredAttribute(element, "Path"))).Order().ToArray();
         Assert.Equal(graph.Keys.Concat([
             Absolute(root, WorkflowTests), Absolute(root, BootstrapTests), Absolute(root, ArtifactTests), Absolute(root, IdentityTests), Absolute(root, MessagingSpikeTests), Absolute(root, MessagingRuntimeTests),
-            Absolute(root, ReleaseRuntimeTests), Absolute(root, ReleaseDomainTests), Absolute(root, ApprovalDomainTests), Absolute(root, ApprovalRuntimeTests), Absolute(root, AuditTests), Absolute(root, TenantTests), Absolute(root, ProjectTests), Absolute(root, CredentialTests), Absolute(root, ArtifactRuntimeTests)
+            Absolute(root, ReleaseRuntimeTests), Absolute(root, ReleaseDomainTests), Absolute(root, ApprovalDomainTests), Absolute(root, ApprovalRuntimeTests), Absolute(root, AuditTests), Absolute(root, TenantTests), Absolute(root, ProjectTests), Absolute(root, CredentialTests), Absolute(root, ArtifactRuntimeTests), Absolute(root, ControlWorkerTests)
         ]).Order(), solutionProjects);
         var solutionList = new ProcessStartInfo("dotnet")
         {
@@ -428,6 +430,12 @@ public sealed class ArchitectureTests
         [Absolute(root, AuditContracts)] = [],
         [Absolute(root, AuditCompliance)] = [Absolute(root, AuditContracts)],
         [Absolute(root, Security)] = [],
+        [Absolute(root, ControlWorker)] = [
+            Absolute(root, Security), Absolute(root, IdentityContracts), Absolute(root, IdentityAccess),
+            Absolute(root, AuditContracts), Absolute(root, AuditCompliance),
+            Absolute(root, MessagingContracts), Absolute(root, MessagingInfrastructure),
+            Absolute(root, WorkflowDomain), Absolute(root, WorkflowContracts), Absolute(root, WorkflowInfrastructure)
+        ],
         [Absolute(root, DbMigrator)] = [Absolute(root, IdentityAccess), Absolute(root, AuditCompliance), Absolute(root, TenantManagement), Absolute(root, ProjectEnvironment), Absolute(root, Inventory), Absolute(root, Credentials), Absolute(root, ArtifactRuntime), Absolute(root, ApprovalRuntime), Absolute(root, ReleaseRuntime)]
     };
 
@@ -496,7 +504,8 @@ public sealed class ArchitectureTests
             ["TargetFramework"] = "net10.0", ["ImplicitUsings"] = "enable", ["Nullable"] = "enable",
             ["TreatWarningsAsErrors"] = "true", ["RestorePackagesWithLockFile"] = "true"
         };
-        if (project == Absolute(RepositoryRoot(), DbMigrator)) properties["OutputType"] = "Exe";
+        if (project == Absolute(RepositoryRoot(), DbMigrator) || project == Absolute(RepositoryRoot(), ControlWorker))
+            properties["OutputType"] = "Exe";
         var root = document.Root!;
         if (root.Name != "Project" || root.Attributes().Any(attribute => attribute.Name != "Sdk"))
             violations.Add("Unapproved project root/attributes");
