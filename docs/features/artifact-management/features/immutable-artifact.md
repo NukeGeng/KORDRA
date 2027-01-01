@@ -2,7 +2,7 @@
 id: FEAT-ART-001
 status: proposed
 owner: unassigned
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-31
 module_id: MOD-ART
 feature_id: FEAT-ART-001
 phase: MVP
@@ -228,3 +228,5 @@ T12.3d-1 (2026-11-27): `Program.cs` adds the offline `service inspect|apply|spki
 ### Dependency patch sync — 2026-12-25
 
 Aligned EF Core package pins and lockfiles from `10.0.11` to `10.0.16` to remediate `NU1902`/`NU1903` Identity advisories across the solution; no artifact registration behavior, schema or wire change.
+
+T12.3e (2026-12-31): `Kordra.slnx` and `ArchitectureTests.cs` add `Kordra.ControlWorker` and `ControlWorker.Tests` with zero ART references; no ART behavior change.

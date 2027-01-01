@@ -2,7 +2,7 @@
 id: FEAT-AUD-001
 status: proposed
 owner: NukeGeng
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-31
 module_id: MOD-AUD
 feature_id: FEAT-AUD-001
 phase: MVP
@@ -268,3 +268,7 @@ T12.3b (2026-11-15): no AUD contract or function change; `aud-bound-append-v1.sq
 T12.3d-1 (2026-11-27): no AUD contract or function change. The offline service CLI stages one Mutation intent per applied manifest (`iam.service-manifest`, scope `installation`, no tenant) on the IAM root ([12.3d scope](../../../engineering/t12-3d-internal-permit-scope.vi.md)). The owner-function test plumbing (`OwnerFunctionPoc`) adds the IAM v3 baseline and the D7 role placeholder.
 
 Dependency patch sync (2026-12-25): aligned EF Core package pins and lockfiles from `10.0.11` to `10.0.16` to remediate `NU1902`/`NU1903` Identity advisories across the solution; no audit behavior, canonicalizer or `aud_append_bound_intent` SQL change.
+
+T12.3d-2 (2026-11-27): no AUD contract or function change. The inactive internal permit root stages one Mutation intent per issued permit on the issuing root (`workflow.permit`, environment scope, the worker service as subject, intent id = permit id) and none for a denial (D9, [12.3d scope](../../../engineering/t12-3d-internal-permit-scope.vi.md)). An exact replay is answered only when that intent is durable (`IAuditAppendPort.LookupAsync`). `OwnerFunctionPocArtifactTests` allows the permit root to compose the IAM function port and forbids registering it or building the internal listener at runtime.
+
+T12.3e (2026-12-31): `Kordra.slnx`, `ArchitectureTests.cs` and `OwnerFunctionPocArtifactTests.cs` add `Kordra.ControlWorker` (calling `AuditBoundAppendFunctionPort` solely from `WorkerTransitionExecutor`) and `ControlWorker.Tests`; no AUD SQL or canonicalizer change.

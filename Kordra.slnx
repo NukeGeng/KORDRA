@@ -51,6 +51,7 @@
   <Folder Name="/src/BuildingBlocks/Security/" />
   <Folder Name="/src/Host/">
     <Project Path="src/Host/Kordra.DbMigrator/Kordra.DbMigrator.csproj" />
+    <Project Path="src/Host/Kordra.ControlWorker/Kordra.ControlWorker.csproj" />
   </Folder>
   <Folder Name="/src/Modules/" />
   <Folder Name="/src/Modules/AuditCompliance/" />
@@ -82,6 +83,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ConnectionManagement.Tests/ConnectionManagement.Tests.csproj" />
+    <Project Path="tests/ControlWorker.Tests/ControlWorker.Tests.csproj" />
     <Project Path="tests/IdentityAccess.Tests/IdentityAccess.Tests.csproj" />
     <Project Path="tests/ProjectEnvironment.Tests/ProjectEnvironment.Tests.csproj" />
     <Project Path="tests/TenantManagement.Tests/TenantManagement.Tests.csproj" />

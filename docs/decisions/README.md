@@ -2,7 +2,7 @@
 id: ADR-INDEX
 status: proposed
 owner: unassigned
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-31
 ---
 
 # Architecture Decision Records (ADRs)
@@ -84,5 +84,6 @@ ADR-0020 được NukeGeng accepted ngày 2026-10-30 đúng phạm vi runtime ke
 | [0024](0024-workflow-action-policy.md) | Accepted scoped T12.2e action-specific workflow resource policy within existing IAM and PRJ ownership (2026-11-07) |
 
 | [0025](0025-disposable-regression-database-profile.md) | Accepted scoped explicit disposable test database profile; existing data/default/runtime targets preserved; separate DB operation approval required |
+| [0026](0026-helm-kubernetes-sandbox-deployment.md) | **Proposed** T13 Helm / Kubernetes sandbox deployment, independent `T09.1` verification and controlled rollback (D1–D9; awaits exact-content owner approval before `MOD-DEP`/`MOD-DRV` source) |
 
 ADR-0024 was accepted by NukeGeng on 2026-11-07 for its exact workflow action policy proposal. The proposed label in the original listing records its earlier status.

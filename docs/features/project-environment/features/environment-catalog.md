@@ -2,7 +2,7 @@
 id: FEAT-PRJ-001
 status: proposed
 owner: NukeGeng
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-31
 module_id: MOD-PRJ
 feature_id: FEAT-PRJ-001
 phase: MVP
@@ -295,3 +295,5 @@ Environment creation v2 binds only `target.read`. The exact IAM reader used by `
 T12.3c-2 (2026-11-17): `CatalogMutationCoordinator` and `OfflineResourcePolicyCoordinator` accept an optional `IAuthorityFence` (default `Inactive`, no behavior change). With the enforced fence the PRJ (catalog) or IAM (policy) root locks the installation fence before the subject, grant, tenant, ownership and policy reads — catalog principal resolution and the policy tenant check now run under it — and every committed catalog change, environment v2 creation or policy publication/binding advances the epoch once; replay, denial and conflict leave it. See FEAT-IAM-001 and the [12.3c scope](../../../engineering/t12-3c-writer-coverage-scope.vi.md).
 
 Dependency patch sync (2026-12-25): aligned EF Core package pins and lockfiles from `10.0.11` to `10.0.16` to remediate `NU1902`/`NU1903` Identity advisories across the solution; no catalog or policy-binding behavior change.
+
+T12.3e (2026-12-31): `Kordra.slnx` and `ArchitectureTests.cs` add `Kordra.ControlWorker` and `ControlWorker.Tests` with zero PRJ references; no PRJ behavior change.
