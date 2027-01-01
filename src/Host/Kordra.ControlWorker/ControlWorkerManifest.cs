@@ -12,7 +12,7 @@ namespace Kordra.ControlWorker;
 /// </summary>
 public static class CompiledOwnerSqlPins
 {
-    public const string IamWorkflowAuthorityV3Sha256 = "8e662a325e1848d13736b5d89a71584a6171ee02cf55eaefcab402805b03924f";
+    public const string IamWorkflowAuthorityV3Sha256 = "b5d57686568fd9d97a9f5de02e521e1137ee6e4397272c46347aeacbb1bb2595";
     public const string WflOwnerFunctionsV2Sha256 = "83f49e0deacbd35dc0deb3a60292f6b82c80e79ca75a094af371fa868e3ae053";
     public const string AudBoundAppendV1Sha256 = "fe3bf0f0c54340b9c524a03ed15fd5eb5d11591a66c7a5e57265870aac9ae5af";
     public static string MsgReservationSchemaSha256 => OwnedMessagingReservationSchema.Sha256;

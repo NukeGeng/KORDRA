@@ -99,9 +99,11 @@ public sealed class OwnerFunctionV3ArtifactTests
         Assert.Contains("p.generation = v_target.generation AND p.spki_sha256 = p_spki_sha256", issue);
         Assert.Contains("p.not_before <= v_now AND v_now < p.not_after AND (p.retired_at IS NULL OR p.retired_at > v_now)", issue);
         Assert.Contains("v_now := clock_timestamp();", issue);
-        // An exact replay must present the same pin and generation; a different pin or generation is a conflict, never a second permit.
+        // An exact replay must present the same pin, generation, current epoch and unexpired DB TTL; a different pin or generation is a conflict.
         Assert.Contains("AND v_prior.generation = v_target.generation", issue);
         Assert.Contains("AND v_prior.spki_sha256 = p_spki_sha256 THEN", issue);
+        Assert.Contains("IF v_prior.authority_epoch <> v_epoch THEN", issue);
+        Assert.Contains("IF v_now >= v_prior.expires_at THEN", issue);
         Assert.Contains("p_custody_epoch, p_spki_sha256, v_now,", issue);
         // Permit validity can never exceed 2 s, delegation expiry, or the pin's own expiry/retirement window.
         Assert.Contains("CONSTRAINT ck_permits_ttl CHECK (expires_at > issued_at AND expires_at - issued_at <= interval '2 seconds')", sql);
