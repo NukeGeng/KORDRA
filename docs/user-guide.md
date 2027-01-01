@@ -98,7 +98,7 @@ Sáu **Bounded Context** cốt lõi (xem [bounded-contexts.md](architecture/boun
 
 ## Phần 2: Bức tranh hiện trạng dự án (`2026-12-25`)
 
-Repository hiện có **38 project .NET 10** trong [Kordra.slnx](../Kordra.slnx) (`23 src/` + `15 tests/`), **25 ADR** ([decisions/README.md](decisions/README.md)), **6 file OpenAPI** và submodule frontend `clients/`.
+Repository hiện có **44 project .NET 10** trong [Kordra.slnx](../Kordra.slnx) (`29 src/` + `15 tests/`), **25 ADR** ([decisions/README.md](decisions/README.md)), **6 file OpenAPI** và submodule frontend `clients/`.
 
 ### 2.1. Tiến độ theo từng mốc (`T01–T13`)
 
@@ -233,10 +233,12 @@ Khi chạy `--profile local-pilot`, `Kordra.Api` tải cấu hình từ thư m�
     ├── process.lock                                    (tự tạo & giữ khóa độc quyền khi chạy API/CLI/Migrator)
     ├── local-pilot.json                                (chmod 0600, strict JSON — không cho phép field lạ)
     ├── runtime-db.locator                              (chmod 0600, connection string tới 127.0.0.1:5432/kordra bằng kordra_app)
-    ├── localhost.crt.pem                               (chmod 0600, chứng chỉ TLS được máy tin cậy cho hostname localhost, EKU ServerAuth)
+    ├── localhost.crt.pem                               (chmod 0600, chứng chỉ TLS được hệ thống tin cậy theo Basic X.509 cho hostname localhost, EKU ServerAuth)
     ├── localhost.key.pem                               (chmod 0600, private key tương ứng)
     └── password-denylist.txt                           (chmod 0600, danh sách mật khẩu bị cấm khớp SHA-256)
 ```
+
+> **Lưu ý quan trọng về TLS trên máy mới (fresh installation):** Kordra hiện **chưa hỗ trợ công cụ bootstrap/cài đặt trust chứng chỉ TLS tự động cho máy mới** (thuộc cổng onboarding sau). `LocalPilotHostOptions.ValidateInstalledCertificate` bắt buộc kiểm tra chuỗi tin cậy gốc của hệ điều hành (`X509Chain.Build`, hostname `localhost`, EKU `ServerAuth`): chứng chỉ self-signed chưa được tin cậy hoặc chỉ bật SSL-only trust trên macOS đều bị từ chối `UntrustedRoot` (trên macOS, .NET 10 yêu cầu chứng chỉ được tin cậy theo Basic X.509 policy trong trust store — xem ghi nhận thực nghiệm tại [release-intent-v1.md](operations/release-intent-v1.md)).
 
 Cấu trúc trường của `local-pilot.json` (theo `LocalPilotHostOptions.cs`):
 
@@ -283,7 +285,9 @@ dotnet run --project src/Host/Kordra.DbMigrator/Kordra.DbMigrator.csproj --confi
 
 #### Bước 3.4: Quản trị offline qua CLI của `Kordra.Api`
 
-Mọi thao tác cấp phát tài khoản, áp dụng chính sách quyền, đăng ký credential binding, chính sách duyệt và đối soát sự cố đều thực hiện **offline** (API đã dừng, giữ `process.lock`) theo mô hình 2 bước **inspect → duyệt SHA-256 → apply**:
+Mọi thao tác cấp phát tài khoản, áp dụng chính sách quyền, đăng ký credential binding, chính sách duyệt và đối soát sự cố đều thực hiện **offline** (API đã dừng, giữ `process.lock`):
+- **Nhóm lệnh `identity` (`enroll-user`, `recover-user`, `disable-user`):** thao tác tương tác trực tiếp trên console (nhập mật khẩu ẩn / xác nhận trên terminal, **không** dùng file manifest, không có bước `inspect` hay đối số SHA-256).
+- **Các nhóm lệnh dựa trên manifest / recovery plan còn lại (`policy`, `credential`, `registry-credential`, `approval-policy`, `artifact-recovery`, `release-recovery`, `approval-recovery`):** bắt buộc theo mô hình 2 bước **`inspect → duyệt SHA-256 → apply`**.
 
 | Nhóm lệnh | Cú pháp chính xác | Công dụng & Runbook chi tiết |
 | --- | --- | --- |
@@ -311,7 +315,8 @@ dotnet run --project src/Host/Kordra.Api/Kordra.Api.csproj --configuration Relea
 ```
 
 Quy tắc gọi API trên `https://localhost:5128`:
-- Mọi thao tác ghi (`POST`/`PUT`) đều yêu cầu: phiên cookie hợp lệ, header `Origin: https://localhost:5128`, và header CSRF **`X-Kordra-CSRF`** (lấy từ `GET /api/v1/auth/csrf`).
+- **Đăng nhập lần đầu (`POST /api/v1/auth/login` — khi chưa có phiên):** gọi `GET /api/v1/auth/csrf` trước để nhận token antiforgery pre-auth, sau đó gửi `POST /api/v1/auth/login` kèm header `Origin: https://localhost:5128` và `X-Kordra-CSRF` để nhận cookie phiên.
+- **Mọi thao tác ghi cần xác thực (`POST`/`PUT` còn lại):** bắt buộc có đồng thời phiên cookie đã đăng nhập hợp lệ, header `Origin: https://localhost:5128`, và header CSRF **`X-Kordra-CSRF`**.
 - Các thao tác ghi nghiệp vụ (`Artifacts`, `Releases`, `Approvals`, `Environment v2`) yêu cầu thêm header **`Idempotency-Key`** (duy nhất cho từng ý định nghiệp vụ) và **`If-Match`** (ETag mạnh) ở các lệnh cập nhật theo hợp đồng OpenAPI.
 - Mọi phản hồi nhạy cảm đều trả `Cache-Control: no-store`.
 

@@ -23,7 +23,7 @@ Kordra là một **DevOps Control Plane** tập trung quản lý **ý định tr
 
 ## Trạng thái thực tế của dự án (`2026-12-25`)
 
-Dự án đang ở cuối giai đoạn **Foundation + Operator Pilot Core** (`main@75f5cf1`, đã hợp nhất tới PR #38; bản vá kiểm thử/bảo mật gói đang mở ở PR #40). Repository **không còn là bản bootstrap 6 project**, mà hiện gồm **38 project .NET 10** trong [Kordra.slnx](Kordra.slnx) và ứng dụng **Vue 3 / Tauri 2** độc lập tại submodule `clients/`.
+Dự án đang ở cuối giai đoạn **Foundation + Operator Pilot Core** (`main@75f5cf1`, đã hợp nhất tới PR #38; bản vá kiểm thử/bảo mật gói đang mở ở PR #40). Repository **không còn là bản bootstrap 6 project**, mà hiện gồm **44 project .NET 10** (`29 src/` + `15 tests/`) trong [Kordra.slnx](Kordra.slnx) và ứng dụng **Vue 3 / Tauri 2** độc lập tại submodule `clients/`.
 
 | Mức độ | Phạm vi | Tình trạng thực tế |
 | --- | --- | --- |
@@ -111,7 +111,7 @@ KORDRA/
 ├── clients/                              # Git submodule độc lập (NukeGeng/KORDRA-Clients): desktop/, web/, website/
 ├── docs/                                 # User guide, specs, ADRs (0001–0025), contracts, OpenAPI, runbooks, tooling
 ├── .github/workflows/                    # docs-ci.yml (docs + AMR + clients-pin) & product-ci.yml (PG15 + build + tests)
-├── Kordra.slnx                           # Root solution (38 projects: 23 src + 15 tests)
+├── Kordra.slnx                           # Root solution (44 projects: 29 src + 15 tests)
 ├── GOAL.md · AGENTS.md · WORKFLOW.md     # Tầm nhìn, luật vận hành bắt buộc & vòng đời thay đổi
 ```
 
