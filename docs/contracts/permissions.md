@@ -96,8 +96,8 @@ NukeGeng accepted the exact ADR-0021/0022/0023 and companion contract/design/con
 | Permission | Exact scope | T13 restriction |
 |---|---|---|
 | `deployment.request` | environment | Create an immutable `ExecutionPlan` (`sha256` OCI digest) from a frozen, T11-granted `ReleaseRevision` (also requires current `release.read` on project). |
-| `deployment.approve` | environment | Issue or reject a distinct T13 `ExecutionApproval` bound to immutable `ExecutionPlan.planHash` with SoD and bounded TTL. |
-| `deployment.execute` | environment | Dispatch `helm.sandbox.deploy.v1` only with a current T13 `ExecutionApproval` matching `planHash` and environment policy (`Development`/`Test` opt-in only). |
+| `deployment.approve` | environment | Issue or reject a distinct T13 `ExecutionApproval` bound to immutable `ExecutionPlan.planHash` (forward deploy or rollback) with SoD (approver distinct from plan creator) and bounded TTL. |
+| `deployment.execute` | environment | Dispatch `helm.sandbox.deploy.v1` only when T11 `ReleaseRevision` remains `frozen`, T11 `ApprovalRequest` remains `granted`/unexpired/unrevoked, and a current T13 `ExecutionApproval` matches `planHash` under environment policy (`Development`/`Test` opt-in only). |
 | `deployment.read` | environment | U/D protected read of scoped deployment state, attempt timeline, observation summary, and audit correlation (`Cache-Control: no-store`). |
-| `deployment.rollback` | environment | Separate from `deployment.execute`; request and execute `helm.sandbox.rollback.v1` targeting a previously `Verified` deployment whose Helm revision is retained, with its own T13 `ExecutionApproval`. |
+| `deployment.rollback` | environment | Separate from `deployment.execute` and `deployment.approve`; create a rollback `ExecutionPlan` (`POST .../rollback`) targeting a previously `Verified` deployment whose Helm revision is retained, and dispatch `helm.sandbox.rollback.v1` (`POST .../execute`) only after a separate approver with `deployment.approve` grants a T13 `ExecutionApproval`. |
 | `deployment.reconcile` | environment | Submit backend-verified independent observation evidence to resolve an `Unknown` deployment; cannot manually assert `Verified`. |
