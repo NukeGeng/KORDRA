@@ -181,21 +181,8 @@ public sealed record ControlWorkerManifest(
         }
     }
 
-    internal static byte[] ReadPrivateRegularFile(string path, int maxBytes)
-    {
-        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("ControlWorker requires Unix private file modes.");
-        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) throw Invalid();
-        var file = new FileInfo(path);
-        var directory = file.Directory ?? throw Invalid();
-        const UnixFileMode shared = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
-            UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-        WorkerCustodyLock.EnsurePrivateDirectory(directory.FullName);
-        if (!file.Exists || file.LinkTarget is not null ||
-            (File.GetUnixFileMode(file.FullName) & (shared | UnixFileMode.UserExecute)) != 0 ||
-            file.Length is 0 or > MaximumBytes || file.Length > maxBytes)
-            throw new InvalidOperationException("ControlWorker file must be a private regular non-symlink file.");
-        return File.ReadAllBytes(file.FullName);
-    }
+    internal static byte[] ReadPrivateRegularFile(string path, int maxBytes) =>
+        PrivateUnixFileGuard.ReadPrivateRegularFile(path, Math.Min(maxBytes, MaximumBytes), "ControlWorker file");
 
     private static string Text(JsonElement root, string name) =>
         root.GetProperty(name) is { ValueKind: JsonValueKind.String } el ? el.GetString()! : throw Invalid();

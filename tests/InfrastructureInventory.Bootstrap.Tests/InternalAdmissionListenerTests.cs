@@ -395,6 +395,28 @@ public sealed class InternalAdmissionListenerTests
             File.SetUnixFileMode(ancestor.FullName, ownerRwx);
         }
 
+        // POSIX lstat owner verification: real OS sticky temp root is root-owned (UID 0), our test dir is owned by euid,
+        // and canonical sticky roots owned by any non-root account (or non-writable ancestors owned by another account) are rejected.
+        var systemStickyRoot = OperatingSystem.IsMacOS() ? "/private/tmp" : "/tmp";
+        Assert.True(PrivateUnixFileGuard.TryGetOwnerUid(systemStickyRoot, out var stickyRootUid));
+        Assert.Equal(0u, stickyRootUid);
+        Assert.True(PrivateUnixFileGuard.TryGetOwnerUid(pki.Directory.FullName, out var testDirUid));
+        Assert.Equal(PrivateUnixFileGuard.GetEffectiveUid(), testDirUid);
+
+        const UnixFileMode stickyWorldWritable = ownerRwx | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
+            UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute | UnixFileMode.StickyBit;
+        const UnixFileMode mode0755 = ownerRwx | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+        Assert.True(PrivateUnixFileGuard.IsTrustedAncestorDirectory("/tmp", stickyWorldWritable, ownerUid: 0u, effectiveUid: 1000u));
+        Assert.True(PrivateUnixFileGuard.IsTrustedAncestorDirectory("/private/tmp", stickyWorldWritable, ownerUid: 0u, effectiveUid: 501u));
+        Assert.False(PrivateUnixFileGuard.IsTrustedAncestorDirectory("/tmp", stickyWorldWritable, ownerUid: 1001u, effectiveUid: 1000u));
+        Assert.False(PrivateUnixFileGuard.IsTrustedAncestorDirectory("/tmp", stickyWorldWritable, ownerUid: 1000u, effectiveUid: 1000u));
+        Assert.False(PrivateUnixFileGuard.IsTrustedAncestorDirectory("/tmp", stickyWorldWritable & ~UnixFileMode.StickyBit, ownerUid: 0u, effectiveUid: 1000u));
+        Assert.False(PrivateUnixFileGuard.IsTrustedAncestorDirectory("/var/custom", stickyWorldWritable, ownerUid: 0u, effectiveUid: 1000u));
+        Assert.False(PrivateUnixFileGuard.IsTrustedAncestorDirectory("/home/attacker", mode0755, ownerUid: 1001u, effectiveUid: 1000u));
+        Assert.True(PrivateUnixFileGuard.IsTrustedAncestorDirectory("/home/kordra", mode0755, ownerUid: 1000u, effectiveUid: 1000u));
+        Assert.True(PrivateUnixFileGuard.IsTrustedAncestorDirectory("/etc/kordra", mode0755, ownerUid: 0u, effectiveUid: 1000u));
+        Assert.False(PrivateUnixFileGuard.IsTrustedAncestorDirectory("/etc/kordra", mode0755 | UnixFileMode.GroupWrite, ownerUid: 0u, effectiveUid: 1000u));
+
         // A wildcard bind address is refused by the listener factory itself.
         var wildcard = InternalListenerManifest.Load(pki.WriteListenerManifest(new IPEndPoint(IPAddress.Any, 7443), name: "wildcard.json"));
         Assert.Throws<ArgumentException>(() => InternalAdmissionListener.Build(wildcard, new StubAdmission((_, _, _) =>

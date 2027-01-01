@@ -2,23 +2,20 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using Kordra.Modules.WorkflowOrchestration.Infrastructure;
 
 namespace Kordra.Api;
 
 /// <summary>
 /// 12.3d (D1) private listener manifest outside the repository: one JSON file (no group/other permission bits, in a directory
-/// without group/other bits, neither a symlink, and with no symlink or group/other-writable non-system ancestors) holding
-/// exactly <c>schemaVersion</c> 1, <c>installationId</c>, the literal <c>address</c> and <c>port</c> to bind, the PEM
-/// <c>installationCaPem</c>, <c>serverCertificatePem</c> and <c>serverPrivateKeyPem</c>. Never read from environment variables or
-/// arguments; never logged.
+/// without group/other bits, neither a symlink, and with an owner-trusted ancestor chain with no symlinks or group/other-writable
+/// non-system ancestors) holding exactly <c>schemaVersion</c> 1, <c>installationId</c>, the literal <c>address</c> and
+/// <c>port</c> to bind, the PEM <c>installationCaPem</c>, <c>serverCertificatePem</c> and <c>serverPrivateKeyPem</c>. Never
+/// read from environment variables or arguments; never logged.
 /// </summary>
 public static class InternalListenerManifest
 {
     public const int MaximumBytes = 64 * 1024;
-    private static readonly HashSet<string> AllowedStickySystemRoots = new(StringComparer.Ordinal)
-    {
-        "/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"
-    };
     private static readonly string[] Fields =
         ["schemaVersion", "installationId", "address", "port", "installationCaPem", "serverCertificatePem", "serverPrivateKeyPem"];
 
@@ -63,45 +60,8 @@ public static class InternalListenerManifest
         }
     }
 
-    private static byte[] ReadPrivate(string path)
-    {
-        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("The internal listener manifest needs Unix file modes.");
-        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) throw Invalid();
-        var file = new FileInfo(Path.GetFullPath(path));
-        var directory = file.Directory ?? throw Invalid();
-        ValidateAncestors(directory);
-        const UnixFileMode shared = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
-            UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-        if (!file.Exists || file.LinkTarget is not null || (file.Attributes & FileAttributes.ReparsePoint) != 0 ||
-            !directory.Exists || directory.LinkTarget is not null || (directory.Attributes & FileAttributes.ReparsePoint) != 0 ||
-            (File.GetUnixFileMode(directory.FullName) & shared) != 0 ||
-            (File.GetUnixFileMode(file.FullName) & (shared | UnixFileMode.UserExecute)) != 0 ||
-            file.Length is 0 or > MaximumBytes)
-            throw new InvalidOperationException("The internal listener manifest must be a private regular file.");
-        return File.ReadAllBytes(file.FullName);
-    }
-
-    private static void ValidateAncestors(DirectoryInfo directory)
-    {
-        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("The internal listener manifest needs Unix file modes.");
-        // Reject any symlink or group/other-writable ancestor directory (except root-owned OS sticky temp roots)
-        // so another local account cannot rename the private directory and plant replacement listener material.
-        const UnixFileMode writableByOthers = UnixFileMode.GroupWrite | UnixFileMode.OtherWrite;
-        for (var parent = directory.Parent; parent is not null; parent = parent.Parent)
-        {
-            if (!parent.Exists || parent.LinkTarget is not null || (parent.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidOperationException("The internal listener manifest path must not traverse a missing or symlink ancestor.");
-            var mode = File.GetUnixFileMode(parent.FullName);
-            if ((mode & writableByOthers) != 0)
-            {
-                var normalized = parent.FullName.TrimEnd('/');
-                var isTrustedStickyRoot = (mode & UnixFileMode.StickyBit) != 0 &&
-                    AllowedStickySystemRoots.Contains(normalized);
-                if (!isTrustedStickyRoot)
-                    throw new InvalidOperationException("The internal listener manifest directory has a group- or world-writable ancestor.");
-            }
-        }
-    }
+    private static byte[] ReadPrivate(string path) =>
+        PrivateUnixFileGuard.ReadPrivateRegularFile(path, MaximumBytes, "The internal listener manifest");
 
     private static int Certificates(string pem) => pem.Split("-----BEGIN CERTIFICATE-----").Length - 1;
 

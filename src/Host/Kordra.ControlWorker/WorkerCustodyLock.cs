@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Kordra.Modules.WorkflowOrchestration.Infrastructure;
 
 namespace Kordra.ControlWorker;
 
@@ -63,40 +64,8 @@ public sealed class WorkerCustodyLock : IDisposable
         }
     }
 
-    private static readonly HashSet<string> AllowedStickySystemRoots = new(StringComparer.Ordinal)
-    {
-        "/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"
-    };
-
-    internal static void EnsurePrivateDirectory(string directoryPath)
-    {
-        if (OperatingSystem.IsWindows()) return;
-        var dir = new DirectoryInfo(System.IO.Path.GetFullPath(directoryPath));
-        if (!dir.Exists || dir.LinkTarget is not null || (dir.Attributes & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidOperationException("ControlWorker lock directory missing or is a symlink.");
-        const UnixFileMode shared = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
-            UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-        if ((File.GetUnixFileMode(dir.FullName) & shared) != 0)
-            throw new InvalidOperationException("ControlWorker lock directory must be private to the current user (0700).");
-
-        // Reject any symlink or group/other-writable ancestor directory (except root-owned OS sticky temp roots)
-        // so another local account cannot rename the private lock directory and plant a replacement inode.
-        const UnixFileMode writableByOthers = UnixFileMode.GroupWrite | UnixFileMode.OtherWrite;
-        for (var parent = dir.Parent; parent is not null; parent = parent.Parent)
-        {
-            if (parent.LinkTarget is not null || (parent.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidOperationException("ControlWorker lock path traverses a symlink.");
-            var mode = File.GetUnixFileMode(parent.FullName);
-            if ((mode & writableByOthers) != 0)
-            {
-                var normalized = parent.FullName.TrimEnd('/');
-                var isTrustedStickyRoot = (mode & UnixFileMode.StickyBit) != 0 &&
-                    AllowedStickySystemRoots.Contains(normalized);
-                if (!isTrustedStickyRoot)
-                    throw new InvalidOperationException("ControlWorker lock directory has a group- or world-writable ancestor.");
-            }
-        }
-    }
+    internal static void EnsurePrivateDirectory(string directoryPath) =>
+        PrivateUnixFileGuard.EnsurePrivateDirectory(directoryPath, "ControlWorker lock directory", allowWindowsSkip: true);
 
     public void RequireHeld()
     {
