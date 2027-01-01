@@ -16,7 +16,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
-            "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[!-+,--~]{1,128}$" }
+            "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[!-+.-~-]{1,128}$" }
           },
           { "name": "X-Kordra-CSRF", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1 } }
         ],
@@ -257,7 +257,8 @@
       "LowercaseUuid": {
         "type": "string",
         "format": "uuid",
-        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        "pattern": "^(?!00000000-0000-0000-0000-000000000000$)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "not": { "const": "00000000-0000-0000-0000-000000000000" }
       },
       "Sha256HexLower": {
         "type": "string",
@@ -269,7 +270,8 @@
         "type": "string",
         "minLength": 12,
         "maxLength": 128,
-        "pattern": "^\"wfl-v1:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[1-9][0-9]*\"$"
+        "description": "Strong workflow ETag \"wfl-v1:<non-nil-lowercase-uuid>:<version>\" with 1 <= version < 9223372036854775807.",
+        "pattern": "^\"wfl-v1:(?!00000000-0000-0000-0000-000000000000:)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[1-9][0-9]*\"$"
       },
       "WorkflowStartRequestV1": {
         "type": "object",

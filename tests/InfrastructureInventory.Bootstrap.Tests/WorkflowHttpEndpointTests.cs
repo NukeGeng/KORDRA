@@ -210,6 +210,30 @@ public sealed class WorkflowHttpEndpointTests
             var actualRequired = schema.GetProperty("required").EnumerateArray().Select(x => x.GetString()!).ToArray();
             Assert.Equal(requiredFields, actualRequired);
         }
+
+        // Verify Idempotency-Key regex matches exact printable ASCII excluding comma (0x21..0x7E except ',').
+        var idempPattern = paths.GetProperty("/api/v1/environments/{environment}/workflows").GetProperty("post")
+            .GetProperty("parameters").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "Idempotency-Key")
+            .GetProperty("schema").GetProperty("pattern").GetString()!;
+        var idempRegex = new System.Text.RegularExpressions.Regex(idempPattern);
+        Assert.Matches(idempRegex, "k-1");
+        Assert.Matches(idempRegex, "base64url_Token-0123456789.abc~");
+        Assert.DoesNotMatch(idempRegex, "a,b");
+        for (var code = 0; code <= 127; code++)
+        {
+            var ch = ((char)code).ToString();
+            var expectedAllowed = code >= '!' && code <= '~' && code != ',';
+            Assert.Equal(expectedAllowed, idempRegex.IsMatch(ch));
+        }
+
+        // Verify LowercaseUuid and StrongWorkflowEtag reject nil UUIDs while accepting valid lowercase UUIDs.
+        var uuidRegex = new System.Text.RegularExpressions.Regex(schemas.GetProperty("LowercaseUuid").GetProperty("pattern").GetString()!);
+        var etagRegex = new System.Text.RegularExpressions.Regex(schemas.GetProperty("StrongWorkflowEtag").GetProperty("pattern").GetString()!);
+        var validId = Guid.NewGuid().ToString("D");
+        Assert.Matches(uuidRegex, validId);
+        Assert.DoesNotMatch(uuidRegex, Guid.Empty.ToString("D"));
+        Assert.Matches(etagRegex, WorkflowEtag.Format(Guid.Parse(validId), 1));
+        Assert.DoesNotMatch(etagRegex, WorkflowEtag.Format(Guid.Empty, 1));
     }
 
     [Fact]
